@@ -1,5 +1,6 @@
 """Tests for the explain functionality."""
 
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -297,3 +298,69 @@ async def test_explain_arch_slot(explain_store):
         )
     assert result is not None
     assert "Attention" in result.narrative
+
+
+class _ScriptedLLM:
+    """Client double: picks candidate 1, then synthesizes the given deltas."""
+
+    def __init__(self, deltas):
+        self.deltas = deltas
+        self.synthesis_kwargs = None
+
+    async def complete_structured(self, messages, schema, **kwargs):
+        return schema(choice="1")
+
+    async def complete(self, messages, **kwargs):
+        self.synthesis_kwargs = kwargs
+        return "".join(self.deltas)
+
+    async def stream(self, messages, **kwargs):
+        self.synthesis_kwargs = kwargs
+        for d in self.deltas:
+            yield d
+
+
+async def _run_stream(store, llm):
+    from lens.serve.explainer import explain_stream
+
+    with patch("lens.serve.explainer.embed_strings") as mock_embed:
+        mock_embed.return_value = np.array([[1.0] + [0.0] * (EMBEDDING_DIM - 1)])
+        return [e async for e in explain_stream("inference latency", store, llm)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deltas", [[], ["\n", " "]])
+async def test_explain_stream_falls_back_when_model_returns_no_text(explain_store, deltas):
+    """A reasoning model can spend its whole token budget before writing: the
+    stream then ends cleanly with no text, which must not reach the page blank."""
+    events = await _run_stream(explain_store, _ScriptedLLM(deltas))
+
+    assert events[0]["t"] == "meta"
+    text = "".join(e["v"] for e in events if e["t"] == "token")
+    assert text.strip() == "Speed of inference"
+
+
+@pytest.mark.asyncio
+async def test_explain_stream_does_not_append_fallback_to_real_text(explain_store):
+    llm = _ScriptedLLM(["Latency ", "matters."])
+    events = await _run_stream(explain_store, llm)
+
+    assert [e["v"] for e in events if e["t"] == "token"] == ["Latency ", "matters."]
+    assert llm.synthesis_kwargs == {"reasoning": False}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("deltas", "expected"), [([], "Speed of inference"), (["Real text."], "Real text.")]
+)
+async def test_explain_falls_back_when_model_returns_no_text(explain_store, deltas, expected):
+    from lens.serve.explainer import explain
+
+    llm: Any = _ScriptedLLM(deltas)
+    with patch("lens.serve.explainer.embed_strings") as mock_embed:
+        mock_embed.return_value = np.array([[1.0] + [0.0] * (EMBEDDING_DIM - 1)])
+        result = await explain("inference latency", explain_store, llm)
+
+    assert result is not None
+    assert result.narrative == expected
+    assert llm.synthesis_kwargs == {"reasoning": False}

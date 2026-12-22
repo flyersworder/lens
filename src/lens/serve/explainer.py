@@ -440,9 +440,15 @@ async def explain(
     # Synthesize explanation
     prompt = _build_synthesis_prompt(walk, focus=focus)
     try:
-        narrative = await llm_client.complete([{"role": "user", "content": prompt}])
+        # Reasoning off: see explain_stream.
+        narrative = await llm_client.complete(
+            [{"role": "user", "content": prompt}], reasoning=False
+        )
     except Exception:
         logger.warning("LLM synthesis failed for %s", query)
+        narrative = ""
+    if not narrative.strip():
+        logger.warning("No synthesis text for %s; using stored description", query)
         narrative = walk["identity"].get("description", "")
 
     alternatives = [
@@ -524,11 +530,23 @@ async def explain_stream(
     }
 
     prompt = _build_synthesis_prompt(walk, focus=focus)
+    failed = False
+    has_text = False
     try:
-        async for delta in llm_client.stream([{"role": "user", "content": prompt}]):
+        # Reasoning off: the prompt already carries the graph context to write up,
+        # and a reasoning-by-default model can spend all of max_tokens thinking,
+        # which ends the stream cleanly with no text at all.
+        async for delta in llm_client.stream(
+            [{"role": "user", "content": prompt}], reasoning=False
+        ):
+            has_text = has_text or bool(delta.strip())
             yield {"t": "token", "v": delta}
     except Exception:
         logger.warning("LLM streaming synthesis failed for %s", query)
+        failed = True
+    if failed or not has_text:
+        if not failed:
+            logger.warning("No synthesis text for %s; using stored description", query)
         fallback = walk.get("identity", {}).get("description", "")
         if fallback:
             yield {"t": "token", "v": fallback}

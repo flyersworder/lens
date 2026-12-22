@@ -223,3 +223,65 @@ async def test_provider_routing_sent_when_streaming():
 
     kwargs = mock_client.chat.completions.create.call_args.kwargs
     assert kwargs["extra_body"] == {"provider": routing}
+
+
+def _streaming_client(api_base: str, routing: dict | None = None):
+    """An LLMClient whose openai transport returns an empty stream."""
+    from lens.llm.client import LLMClient
+
+    client = LLMClient(
+        model="deepseek/deepseek-v4.1-flash",
+        api_base=api_base,
+        api_key="sk-test",
+        provider_routing=routing,
+    )
+
+    async def _empty_stream():
+        return
+        yield
+
+    transport = AsyncMock()
+    transport.chat.completions.create = AsyncMock(return_value=_empty_stream())
+    client._openai_client = transport
+    return client, transport.chat.completions.create
+
+
+@pytest.mark.asyncio
+async def test_stream_reasoning_off_is_sent_alongside_routing():
+    """Turning reasoning off must not displace the price cap in extra_body."""
+    routing = {"sort": "price"}
+    client, create = _streaming_client("https://openrouter.ai/api/v1", routing)
+
+    async for _ in client.stream([{"role": "user", "content": "x"}], reasoning=False):
+        pass
+
+    assert create.call_args.kwargs["extra_body"] == {
+        "provider": routing,
+        "reasoning": {"enabled": False},
+    }
+
+
+@pytest.mark.asyncio
+async def test_complete_reasoning_off_is_sent():
+    client, create = _streaming_client("https://openrouter.ai/api/v1")
+    response = AsyncMock()
+    response.choices = [AsyncMock()]
+    response.choices[0].message.content = "ok"
+    create.return_value = response
+
+    await client.complete([{"role": "user", "content": "x"}], reasoning=False)
+
+    kwargs = create.call_args.kwargs
+    assert kwargs["extra_body"] == {"reasoning": {"enabled": False}}
+    assert "reasoning" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_reasoning_flag_is_not_sent_to_other_endpoints():
+    """``reasoning`` is an OpenRouter field; strict endpoints reject unknown ones."""
+    client, create = _streaming_client("http://localhost:4000/v1")
+
+    async for _ in client.stream([{"role": "user", "content": "x"}], reasoning=False):
+        pass
+
+    assert "extra_body" not in create.call_args.kwargs
