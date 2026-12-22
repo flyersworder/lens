@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.15.2 (2026-12-22)
+
+**Upgrading:** `lens config set` saves the whole config, so yours may still name the
+retired model. If `lens config show` lists `gemini-2.5-flash`, run:
+
+```bash
+lens config set llm.extract_model openrouter/deepseek/deepseek-v4.1-flash-1017
+lens config set llm.max_tokens 16384
+```
+
+### Fixed
+
+- **`lens extract` failed on every paper with the default settings.** OpenRouter no
+  longer serves `gemini-2.5-flash`, the default `llm.extract_model`. The default is
+  now `deepseek-v4.1-flash-1017`, which the project's own weekly run uses.
+- **`lens build all` failed with local embeddings.** The default
+  `embeddings.model`, `specter2`, was never a loadable model. The default is now
+  `all-MiniLM-L6-v2`, and saved configs that say `specter2` use it too.
+- **Extraction failures now say why.** The warning includes the model's or
+  provider's error instead of only the paper ID.
+
+### Changed
+
+- **`llm.max_tokens` defaults to 16384**, up from 4096, because the new default
+  model's hidden reasoning counts against it. Lower it if your model or gateway
+  rejects a limit that high.
+
 ## 0.15.1 (2026-12-22)
 
 ### Fixed

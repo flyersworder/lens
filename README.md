@@ -173,7 +173,7 @@ pip install "lens-research[litellm]"   # or: uv add "lens-research[litellm]"
 
 Two embedding providers, configurable via `~/.lens/config.yaml`:
 
-**Local (default)** — sentence-transformers (SPECTER2 / MiniLM fallback). Free, works offline, but requires ~400MB model download on first use.
+**Local (default)** — sentence-transformers (`all-MiniLM-L6-v2`). Free, and works offline after a ~1MB model download on first use.
 
 **Cloud** — Any embedding API via litellm or OpenAI-compatible endpoint. Fast, scalable, no local model needed.
 

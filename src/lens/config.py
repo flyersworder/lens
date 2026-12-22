@@ -22,13 +22,14 @@ load_dotenv()
 DEFAULT_CONFIG: dict[str, Any] = {
     "llm": {
         "default_model": "openrouter/anthropic/claude-sonnet-4-6",
-        "extract_model": "openrouter/google/gemini-2.5-flash",
+        "extract_model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
         "label_model": "openrouter/anthropic/claude-sonnet-4-6",
         "api_base": "",
         "api_key": "",
-        # Completion limit per call. Hidden reasoning tokens count against it, so
-        # raise it for models that reason by default.
-        "max_tokens": 4096,
+        # Completion limit per call. Hidden reasoning tokens count against it, and
+        # the default extract_model reasons by default: at 4096 it can run out
+        # before it answers. Lower this for models with a smaller output limit.
+        "max_tokens": 16384,
         # OpenRouter provider preferences, sent verbatim as the request's
         # `provider` object (e.g. {"sort": "price", "max_price": {...}}).
         "provider_routing": {},
@@ -44,7 +45,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "embeddings": {
         "provider": "local",
-        "model": "specter2",
+        "model": "all-MiniLM-L6-v2",
         "dimensions": 1536,
         "api_base": "",
         "api_key": "",
@@ -97,7 +98,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         _warn("llm.default_model is empty — LLM calls will fail")
     if not llm.get("extract_model"):
         _warn("llm.extract_model is empty — extraction will fail")
-    max_tokens = llm.get("max_tokens", 4096)
+    max_tokens = llm.get("max_tokens", 16384)
     if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens <= 0:
         _warn("llm.max_tokens must be a positive integer")
 

@@ -158,8 +158,10 @@ async def extract_paper(
 
     try:
         response = await llm_client.complete_structured(messages, ExtractionResponse)
-    except Exception:
-        logger.warning("LLM extraction failed for paper %s", paper_id)
+    except Exception as exc:
+        # Say why: a retired model or a bad key fails every paper the same way.
+        reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:300]
+        logger.warning("LLM extraction failed for paper %s: %s", paper_id, reason)
         return None
 
     return extraction_response_to_tuple(response, paper_id)

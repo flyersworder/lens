@@ -619,10 +619,11 @@ lens/
 # ~/.lens/config.yaml
 llm:
   default_model: openrouter/anthropic/claude-sonnet-4-6
-  extract_model: openrouter/google/gemini-2.5-flash
+  extract_model: openrouter/deepseek/deepseek-v4.1-flash-1017
   label_model: openrouter/anthropic/claude-sonnet-4-6
   api_base: ""                    # OpenAI-compatible endpoint (gateway mode)
   api_key: ""                     # API key for the endpoint
+  max_tokens: 16384               # per call, including hidden reasoning tokens
 
 acquire:
   arxiv_categories: ["cs.CL", "cs.LG", "cs.AI"]
@@ -639,7 +640,7 @@ taxonomy:
   target_agentic_patterns: 15
   min_cluster_size: 3
   embedding_provider: local     # "local" (sentence-transformers) or "cloud" (litellm)
-  embedding_model: specter2     # local: model name; cloud: litellm model string
+  embedding_model: all-MiniLM-L6-v2     # local: model name; cloud: litellm model string
   embedding_dim: 768            # vector dimension (change requires lens init --force)
 
 monitor:
