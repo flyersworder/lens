@@ -24,9 +24,10 @@ Usage::
         --target dev   # or 'prod' (uses TURSO_DEV_* / TURSO_PROD_* env vars)
 
 The publish is **destructive**: it drops the entire remote schema and
-rebuilds it. A failure up to and including step 2 leaves the live data as it
-was. A failure from step 3 on (copying rows) leaves the remote incomplete
-until the next publish succeeds.
+rebuilds it. If the server rejects step 1 or 2, the live data stays as it
+was. If the connection drops in step 2, the empty schema may already be live,
+and from step 3 on (copying rows) the remote is incomplete until a publish
+succeeds. After any failure, check the remote's row counts.
 """
 
 from __future__ import annotations
@@ -281,7 +282,7 @@ def check_remote_integrity(client: libsql_client.ClientSync) -> None:
     problems = [str(row[0]) for row in client.execute("PRAGMA quick_check(5)").rows]
     if problems != ["ok"]:
         sys.exit(
-            "error: the target database is damaged, so nothing was dropped or published. "
+            "error: the target database is damaged, so this attempt changed nothing. "
             f"Restore or recreate it first. quick_check: {'; '.join(problems)}"
         )
     logger.info("remote database passed its integrity check")
@@ -294,13 +295,14 @@ def replace_remote_schema(
 ) -> None:
     """Drop and recreate the LENS schema in one transaction.
 
-    ``client.batch`` wraps its statements in BEGIN/COMMIT, so an error in any of
-    them leaves the live tables as they were. It also reports the server's
+    ``client.batch`` wraps its statements in BEGIN/COMMIT, so if the server
+    rejects any of them the live tables stay as they were. It also reports the server's
     message, which ``client.execute`` hides behind ``KeyError: 'result'`` when
     Turso answers HTTP 200 with an error body.
 
-    A retry after a lost response is safe: the batch starts by dropping
-    everything it creates.
+    If the response is lost, the swap may have been committed anyway. Retrying is
+    safe, because the batch starts by dropping everything it creates, but if every
+    retry fails the remote may be left with empty tables.
 
     Tables are recreated by reading column specs from the local DB via
     ``PRAGMA table_info``; ``papers`` and ``vocabulary`` get an extra
