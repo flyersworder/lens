@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any, cast
+from typing import Any, cast, get_args
 
-import httpx
+import httpx2
 import openai
 import pytest
 
@@ -21,7 +21,7 @@ def test_extraction_response_excludes_caller_owned_fields():
     required, so leaking either field into the response model would force the
     model to invent it.
     """
-    tradeoff_item = ExtractionResponse.model_fields["tradeoffs"].annotation.__args__[0]
+    tradeoff_item = get_args(ExtractionResponse.model_fields["tradeoffs"].annotation)[0]
     item_fields = set(tradeoff_item.model_fields)
 
     assert "improves" in item_fields
@@ -127,8 +127,8 @@ def _clear_capability_cache():
 
 
 def _bad_request(msg: str) -> openai.BadRequestError:
-    req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
-    return openai.BadRequestError(msg, response=httpx.Response(400, request=req), body=None)
+    req = httpx2.Request("POST", "https://example.invalid/v1/chat/completions")
+    return openai.BadRequestError(msg, response=httpx2.Response(400, request=req), body=None)
 
 
 class _FakeCompletions:
@@ -212,9 +212,9 @@ async def test_complete_structured_propagates_non_capability_errors():
     Downgrading on any error would let one outage permanently disable enforced
     decoding for the process.
     """
-    req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    req = httpx2.Request("POST", "https://example.invalid/v1/chat/completions")
     boom = openai.InternalServerError(
-        "upstream exploded", response=httpx.Response(500, request=req), body=None
+        "upstream exploded", response=httpx2.Response(500, request=req), body=None
     )
     fake = _FakeCompletions(strict_error=boom, payloads=[json.dumps(_VALID)])
     client = _client_with(fake)
