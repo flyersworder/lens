@@ -25,12 +25,12 @@ import json
 import struct
 from typing import Any
 
+from lens._install import install_hint
+
 try:
     import libsql_client
 except ImportError as e:  # pragma: no cover - import-time guard
-    raise ImportError(
-        "TursoStore requires the 'turso' optional extra. Install with: uv sync --extra turso"
-    ) from e
+    raise ImportError(f"TursoStore needs the `turso` extra. {install_hint('turso')}") from e
 
 from lens.store.store import JSON_FIELDS
 

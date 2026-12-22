@@ -99,9 +99,11 @@ def test_require_backend_raises_without_litellm_or_api_base():
     client = LLMClient(model="test/model")
     with (
         patch("lens.llm.client.HAS_LITELLM", False),
-        pytest.raises(RuntimeError, match="No LLM backend available"),
+        pytest.raises(RuntimeError, match="No LLM backend available") as err,
     ):
         client._require_backend()
+    # ``lens`` on PyPI is an unrelated project; ours is ``lens-research``.
+    assert 'pip install "lens-research[litellm]"' in str(err.value)
 
 
 def test_use_litellm_prefers_openai_when_api_base_set():

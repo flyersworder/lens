@@ -298,7 +298,9 @@ def test_cli_deepxiv_not_installed(tmp_path, monkeypatch):
         result = runner.invoke(app, ["acquire", "deepxiv", "multi-agent"])
 
     assert result.exit_code == 1
-    assert "deepxiv-sdk" in result.output.lower() or "not installed" in result.output.lower()
+    assert "not installed" in result.output
+    # Rich drops an unescaped "[deepxiv]", which would leave the wrong command.
+    assert "lens-research[deepxiv]" in result.output
 
 
 # ---------------------------------------------------------------------------
