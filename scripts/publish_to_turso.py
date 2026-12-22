@@ -24,9 +24,9 @@ Usage::
         --target dev   # or 'prod' (uses TURSO_DEV_* / TURSO_PROD_* env vars)
 
 The publish is **destructive**: it drops the entire remote schema and
-rebuilds it. Run it inside a try/finally in the build pipeline so a
-mid-run failure leaves the remote in an unambiguously broken state
-that the *next* publish run will overwrite cleanly.
+rebuilds it. A failure up to and including step 2 leaves the live data as it
+was. A failure from step 3 on (copying rows) leaves the remote incomplete
+until the next publish succeeds.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ import os
 import sqlite3
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import libsql_client
@@ -96,7 +97,7 @@ EMBEDDING_TABLES: dict[str, str] = {
 # _docsize, _content) — verified against live Turso 2026-04 — so we
 # don't need to enumerate them.
 #
-# Vector indexes are recreated on the empty table during `create_remote_schema`
+# Vector indexes are recreated on the empty table during `replace_remote_schema`
 # (see `INDEX_DDL`). With CREATE INDEX issued before any rows exist, the
 # per-index shadow tables are built fresh from scratch, so we don't need
 # the explicit `DROP TABLE <idx>_shadow` cleanup that the brief deferred-index
@@ -270,19 +271,36 @@ def _build_remote_ddl(table: str, cols: list[dict], embedding_dim: int | None) -
     return f"CREATE TABLE {table} (\n  " + ",\n  ".join(pieces) + "\n)"
 
 
-def drop_remote_schema(client: libsql_client.ClientSync) -> None:
-    """Drop everything owned by LENS on the remote DB."""
-    for stmt in DROP_STATEMENTS:
-        client.execute(stmt)
-    logger.info("dropped existing remote schema")
+def check_remote_integrity(client: libsql_client.ClientSync) -> None:
+    """Refuse to publish into a damaged database, before anything is dropped.
+
+    On 2026-12-22 lens-dev had a corrupt freelist: creating a table or vector
+    index failed at random, with a different error each time. Dropping the live
+    tables in that state could leave nothing to replace them with.
+    """
+    problems = [str(row[0]) for row in client.execute("PRAGMA quick_check(5)").rows]
+    if problems != ["ok"]:
+        sys.exit(
+            "error: the target database is damaged, so nothing was dropped or published. "
+            f"Restore or recreate it first. quick_check: {'; '.join(problems)}"
+        )
+    logger.info("remote database passed its integrity check")
 
 
-def create_remote_schema(
+def replace_remote_schema(
     local: sqlite3.Connection,
     client: libsql_client.ClientSync,
     embedding_dim: int,
 ) -> None:
-    """Create the libSQL-native schema by mirroring local table DDL.
+    """Drop and recreate the LENS schema in one transaction.
+
+    ``client.batch`` wraps its statements in BEGIN/COMMIT, so an error in any of
+    them leaves the live tables as they were. It also reports the server's
+    message, which ``client.execute`` hides behind ``KeyError: 'result'`` when
+    Turso answers HTTP 200 with an error body.
+
+    A retry after a lost response is safe: the batch starts by dropping
+    everything it creates.
 
     Tables are recreated by reading column specs from the local DB via
     ``PRAGMA table_info``; ``papers`` and ``vocabulary`` get an extra
@@ -290,6 +308,7 @@ def create_remote_schema(
     step robust to local-side schema drift (e.g. historical migrations
     that newer LENS versions no longer emit by default).
     """
+    statements = list(DROP_STATEMENTS)
     for table in TABLES_TO_COPY:
         cols = _column_specs(local, table)
         if not cols:
@@ -297,18 +316,16 @@ def create_remote_schema(
         emb_dim = embedding_dim if table in EMBEDDING_TABLES else None
         ddl = _build_remote_ddl(table, cols, emb_dim)
         logger.debug(f"DDL for {table}:\n{ddl}")
-        client.execute(ddl)
+        statements.append(ddl)
 
-    for ddl in FTS_DDL:
-        client.execute(ddl)
-    for ddl in INDEX_DDL:
-        client.execute(ddl)
-    logger.info("created remote schema (tables, FTS, indexes)")
+    statements += FTS_DDL + INDEX_DDL
+    _batch_with_retry(client, statements, op="replace schema")
+    logger.info("replaced remote schema (tables, FTS, indexes)")
 
 
 def _batch_with_retry(
     client: libsql_client.ClientSync,
-    statements: list[libsql_client.Statement],
+    statements: Sequence[str | libsql_client.Statement],
     *,
     op: str,
     max_attempts: int = 4,
@@ -360,7 +377,7 @@ def copy_table(
 
     ``batch_size`` is small (20) because both ``papers`` and ``vocabulary``
     have a libsql_vector_idx index on ``embedding`` from
-    ``create_remote_schema`` — every INSERT pays an incremental
+    ``replace_remote_schema`` — every INSERT pays an incremental
     reindex cost, so keeping per-batch transactions small keeps each
     request well under the 5-min HTTP timeout that wedged vocabulary
     UPDATE in run 25686552927 (2026-05-11).
@@ -498,7 +515,7 @@ def publish(
     *,
     embedding_dim: int = EMBEDDING_DIM,
 ) -> None:
-    """End-to-end publish: drop → create → copy → attach → rebuild → verify."""
+    """End-to-end publish: check → replace schema → copy → attach → rebuild → verify."""
     if not Path(local_db_path).exists():
         sys.exit(f"error: local DB not found: {local_db_path}")
 
@@ -513,11 +530,11 @@ def publish(
 
     started = time.monotonic()
     try:
-        logger.info("step 1/5: dropping existing remote schema")
-        drop_remote_schema(client)
+        logger.info("step 1/5: checking the remote database")
+        check_remote_integrity(client)
 
-        logger.info("step 2/5: creating remote schema (tables, FTS, indexes)")
-        create_remote_schema(local, client, embedding_dim)
+        logger.info("step 2/5: replacing remote schema (one transaction)")
+        replace_remote_schema(local, client, embedding_dim)
 
         logger.info("step 3/5: copying tables")
         for table in TABLES_TO_COPY:

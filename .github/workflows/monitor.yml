@@ -116,13 +116,11 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: uv run lens scoop-check --max-terms 3 --limit 30
 
-      # publish_to_turso.py drops the remote schema in step 1, so a failure in
-      # any later step leaves lens-prod EMPTY (live API returns 0 results).
-      # Retry the WHOLE script: it is idempotent from step 1 (re-drops
-      # everything), whereas replaying a single DDL or INSERT batch whose
-      # response was lost is not. On 2026-11-16 Turso answered one CREATE TABLE
-      # with HTTP 200 but no "result" (libsql_client: KeyError: 'result') and
-      # prod sat empty until a manual republish.
+      # publish_to_turso.py checks the database (step 1), then swaps in an empty
+      # schema in one transaction (step 2), so a failure there leaves the live
+      # data alone. A failure from step 3 on leaves lens-prod INCOMPLETE. Retry
+      # the WHOLE script: it is idempotent (step 2 re-drops everything), whereas
+      # replaying a single INSERT batch whose response was lost is not.
       # Runs even if scoop-check failed (that doesn't make the DB unpublishable).
       # One full publish takes ~27 min at ~880 papers (Nov 2026) and grows with
       # the corpus, so: 2 attempts, and an 80-min step cap that fits both with
@@ -147,7 +145,7 @@ jobs:
               sleep 60
             fi
           done
-          echo "::error::publish failed twice. If it got past 'step 1/5: dropping', lens-prod is EMPTY — check /api/stats and republish corpus-snapshot lens.db (last known-good). This run's work is preserved as lens-unpublished.db."
+          echo "::error::publish failed twice. If it got to 'step 3/5: copying', lens-prod is INCOMPLETE — check /api/stats and republish corpus-snapshot lens.db (last known-good). This run's work is preserved as lens-unpublished.db."
           exit 1
 
       - name: Sync idea-card verdicts to lens-prod (in place)
