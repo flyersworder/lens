@@ -44,10 +44,11 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    # Budget: setup ~3 + monitor ~15-20 + scoop-check ~3-6 + publish step
-    # (capped at 80) + uploads. A job timeout mid-publish would leave lens-prod
-    # empty, so this must stay above the sum.
-    timeout-minutes: 130
+    # Budget: the step caps (monitor 60 + scoop-check 20 + publish 80) plus setup
+    # and uploads. A job timeout mid-publish would leave lens-prod empty, so this
+    # must stay above the sum. Observed Nov-Dec 2026: monitor 15-26, scoop-check
+    # 3-8, publish 22-30.
+    timeout-minutes: 175
     permissions:
       contents: write   # release upload (corpus-snapshot)
     env:
@@ -82,9 +83,12 @@ jobs:
         run: |
           uv run lens config set llm.api_base https://openrouter.ai/api/v1
           uv run lens config set llm.api_key "$OPENROUTER_API_KEY"
-          uv run lens config set llm.default_model deepseek/deepseek-v4.1-flash
-          uv run lens config set llm.extract_model deepseek/deepseek-v4.1-flash
-          uv run lens config set llm.label_model deepseek/deepseek-v4.1-flash
+          uv run lens config set llm.default_model deepseek/deepseek-v4.1-flash-1017
+          uv run lens config set llm.extract_model deepseek/deepseek-v4.1-flash-1017
+          uv run lens config set llm.label_model deepseek/deepseek-v4.1-flash-1017
+          # The model reasons by default and those tokens count against the limit. At
+          # 4096 a third of December's papers ran out before writing any JSON.
+          uv run lens config set llm.max_tokens 16384
           # Cheapest fp8+ endpoint under a $/M cap; mirrors DEFAULT_LLM_ROUTING in api/index.py.
           uv run lens config set llm.provider_routing '{"sort":"price","max_price":{"prompt":0.2,"completion":0.6},"quantizations":["fp8","mxfp8","fp16","bf16","fp32","unknown"],"allow_fallbacks":true,"require_parameters":true}'
           uv run lens config set embeddings.provider cloud
@@ -98,12 +102,16 @@ jobs:
       - name: Run monitor (acquire → enrich → extract → build → ideate)
         id: monitor
         if: env.SCOOP_ONLY != 'true'
+        # Hitting this skips publish, so prod keeps last week's data.
+        timeout-minutes: 60
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: uv run lens monitor
 
       - name: Scoop-check unchecked idea cards (oldest first)
         id: scoop
+        # Hitting this doesn't block publish; unchecked cards wait for the next run.
+        timeout-minutes: 20
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: uv run lens scoop-check --max-terms 3 --limit 30

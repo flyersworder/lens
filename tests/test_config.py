@@ -1,5 +1,6 @@
 """Tests for LENS configuration management."""
 
+import pytest
 import yaml
 
 from lens.config import validate_config
@@ -169,3 +170,27 @@ def test_validate_config_dedup_threshold_range():
     cfg["monitor"]["ideate_dedup_threshold"] = 1.5
     warnings = validate_config(cfg)
     assert any("ideate_dedup_threshold" in w for w in warnings)
+
+
+def test_llm_kwargs_forwards_max_tokens():
+    """Reasoning tokens count against max_tokens, so the cron raises it from the
+    command line; it must arrive as an int and reach the client."""
+    from lens.cli import _llm_kwargs
+    from lens.config import default_config, set_config_value
+
+    cfg = default_config()
+    assert _llm_kwargs(cfg)["max_tokens"] == 4096
+    set_config_value(cfg, "llm.max_tokens", "16384")
+    assert _llm_kwargs(cfg)["max_tokens"] == 16384
+    # A config file written before the key existed keeps the client's default.
+    assert "max_tokens" not in _llm_kwargs({"llm": {}})
+
+
+@pytest.mark.parametrize("bad", [0, -1, "lots", True])
+def test_validate_config_warns_on_bad_max_tokens(bad):
+    from lens.config import default_config, validate_config
+
+    cfg = default_config()
+    assert not any("max_tokens" in w for w in validate_config(cfg))
+    cfg["llm"]["max_tokens"] = bad
+    assert any("max_tokens" in w for w in validate_config(cfg))
