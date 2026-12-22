@@ -123,6 +123,12 @@ override-dependencies = [
     "python-dotenv>=1.2.2",
     "urllib3>=2.7.0",
 ]
+# libsql-client 0.3.1 mistakenly declares its docs theme as a runtime
+# dependency, which drags sphinx + docutils into the lock and the Vercel
+# bundle; nothing imports them. Patched docutils needs a sphinx that requires
+# Python >=3.13, so upgrading instead of excluding would silently downgrade
+# libsql-client to 0.3.0 on 3.12 (what CI and production run).
+exclude-dependencies = ["sphinx-press-theme"]
 
 [tool.ruff]
 target-version = "py312"
