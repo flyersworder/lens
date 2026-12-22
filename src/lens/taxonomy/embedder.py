@@ -1,7 +1,7 @@
 """Embed raw extraction strings for clustering.
 
 Supports two providers:
-- ``local``: sentence-transformers (SPECTER2 / MiniLM fallback). Free, offline.
+- ``local``: sentence-transformers (MiniLM by default). Free, offline.
 - ``cloud``: litellm or openai SDK embedding API. Fast, scalable.
 
 Provider is selected via config ``taxonomy.embedding_provider``.
@@ -31,37 +31,27 @@ except ImportError:
 
 _model_cache: dict[str, Any] = {}
 
-LOCAL_MODELS = [
-    "allenai-specter2",  # scientific embeddings (768d), preferred for research papers
-    "all-MiniLM-L6-v2",  # lightweight fallback (384d), always available
-]
+DEFAULT_LOCAL_MODEL = "all-MiniLM-L6-v2"
+
+# The default config named "specter2" until 0.15.2. No such sentence-transformers
+# model exists, so it never loaded, but saved configs still contain it.
+_DEFAULT_NAMES = (None, "", "specter2")
 
 
 def _get_local_model(model_name: str | None = None) -> Any:
-    """Load and cache a sentence-transformers model.
-
-    When *model_name* is ``None``, tries LOCAL_MODELS in order and falls back
-    to the lightweight model. When a specific *model_name* is given, only that
-    model is attempted (no fallback).
-    """
+    """Load and cache a sentence-transformers model (default: MiniLM)."""
     from sentence_transformers import SentenceTransformer
 
-    if model_name and model_name in _model_cache:
-        return _model_cache[model_name]
-
-    for name in [model_name] if model_name else LOCAL_MODELS:
-        if name in _model_cache:
-            return _model_cache[name]
+    name = DEFAULT_LOCAL_MODEL if model_name in _DEFAULT_NAMES else str(model_name)
+    if name not in _model_cache:
         try:
-            model = SentenceTransformer(name)
-            _model_cache[name] = model
-            logger.info("Loaded local embedding model: %s", name)
-            return model
-        except Exception:
-            logger.warning("Failed to load model %s, trying next", name)
-            continue
-
-    raise RuntimeError("No local embedding model available")
+            _model_cache[name] = SentenceTransformer(name)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not load the local embedding model {name!r}: {exc}"
+            ) from exc
+        logger.info("Loaded local embedding model: %s", name)
+    return _model_cache[name]
 
 
 def _embed_local(strings: list[str], model_name: str | None = None) -> np.ndarray:

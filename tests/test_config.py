@@ -11,7 +11,7 @@ def test_default_config():
 
     cfg = default_config()
     assert cfg["llm"]["default_model"] == "openrouter/anthropic/claude-sonnet-4-6"
-    assert cfg["llm"]["extract_model"] == "openrouter/google/gemini-2.5-flash"
+    assert cfg["llm"]["extract_model"] == "openrouter/deepseek/deepseek-v4.1-flash-1017"
     assert cfg["storage"]["data_dir"] == "~/.lens/data"
     assert "taxonomy" not in cfg
     assert cfg["monitor"]["ideate"] is True
@@ -31,7 +31,7 @@ def test_load_config_merges_with_file(tmp_path):
     config_file.write_text(yaml.dump({"llm": {"default_model": "custom/model"}}))
     cfg = load_config(config_path=config_file)
     assert cfg["llm"]["default_model"] == "custom/model"
-    assert cfg["llm"]["extract_model"] == "openrouter/google/gemini-2.5-flash"
+    assert cfg["llm"]["extract_model"] == "openrouter/deepseek/deepseek-v4.1-flash-1017"
 
 
 def test_save_config(tmp_path):
@@ -179,9 +179,9 @@ def test_llm_kwargs_forwards_max_tokens():
     from lens.config import default_config, set_config_value
 
     cfg = default_config()
-    assert _llm_kwargs(cfg)["max_tokens"] == 4096
-    set_config_value(cfg, "llm.max_tokens", "16384")
     assert _llm_kwargs(cfg)["max_tokens"] == 16384
+    set_config_value(cfg, "llm.max_tokens", "8192")
+    assert _llm_kwargs(cfg)["max_tokens"] == 8192
     # A config file written before the key existed keeps the client's default.
     assert "max_tokens" not in _llm_kwargs({"llm": {}})
 

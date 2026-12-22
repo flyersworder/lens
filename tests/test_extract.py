@@ -144,6 +144,20 @@ async def test_extract_paper_handles_llm_exception():
 
 
 @pytest.mark.asyncio
+async def test_extract_paper_failure_says_why(caplog):
+    """The default model was retired and every paper failed without a reason."""
+    from unittest.mock import AsyncMock
+
+    from lens.extract.extractor import extract_paper
+
+    client = AsyncMock()
+    client.complete_structured.side_effect = RuntimeError("model is\nno longer available")
+    with caplog.at_level("WARNING"):
+        assert await extract_paper("p1", "T", "A", client) is None
+    assert "p1: RuntimeError: model is no longer available" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_extract_papers_batch(tmp_path):
     from lens.extract.extractor import extract_papers
     from lens.store.store import LensStore
