@@ -30,10 +30,14 @@ See [docs/web-deployment.md](docs/web-deployment.md) for the public-web deployme
 ## Quick Start
 
 ```bash
-# Install from PyPI ("local" adds the database and local embeddings the CLI needs)
-pip install "lens-research[local]"
+# Install from PyPI: "local" adds the database and local embeddings,
+# "litellm" lets LENS call the default models
+pip install "lens-research[local,litellm]"
 # or
-uv add "lens-research[local]"
+uv add "lens-research[local,litellm]"
+
+# Set your OpenRouter API key (for other providers, see "LLM Backend" below)
+export OPENROUTER_API_KEY=your-key
 
 # Initialize the database and config
 lens init
@@ -53,12 +57,7 @@ lens build all
 
 ### Optional extras
 
-Add these on top of `local`:
-
 ```bash
-# Multi-provider LLM routing (OpenRouter, Anthropic, etc.)
-pip install "lens-research[litellm]"   # or: uv add "lens-research[litellm]"
-
 # Agent-optimized paper search via DeepXiv
 pip install "lens-research[deepxiv]"   # or: uv add "lens-research[deepxiv]"
 ```
@@ -184,7 +183,7 @@ lens config set embeddings.provider cloud
 lens config set embeddings.model text-embedding-3-small
 ```
 
-If you only use cloud embeddings, `pip install "lens-research[local-store]"` skips PyTorch and is a much smaller install.
+If you only use cloud embeddings, install `local-store` instead of `local`: `pip install "lens-research[local-store,litellm]"` skips PyTorch and is a much smaller install.
 
 ## Architecture
 
@@ -217,7 +216,7 @@ Public API is synchronous; async internals are wrapped with `asyncio.run()`.
 # Clone and set up for development
 git clone https://github.com/flyersworder/lens.git
 cd lens
-uv sync
+uv sync --all-extras --dev
 
 # Install pre-commit hooks (uses prek, a fast Rust-based pre-commit runner)
 uv tool install prek

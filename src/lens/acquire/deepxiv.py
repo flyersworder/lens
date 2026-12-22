@@ -11,15 +11,12 @@ import os
 import re
 from typing import Any
 
+from lens._install import install_hint
 from lens.acquire.arxiv import fetch_arxiv_dates
 from lens.acquire.quality import quality_score
 
 logger = logging.getLogger(__name__)
 
-INSTALL_HINT = (
-    'Install it with: pip install "lens-research[deepxiv]" '
-    "(in a clone of the repo: uv sync --extra deepxiv)."
-)
 
 try:
     from deepxiv_sdk import Reader
@@ -55,7 +52,7 @@ def _register_and_save_token() -> str | None:
 def _get_reader() -> Reader:
     """Create a Reader instance, auto-registering a token if needed."""
     if not HAS_DEEPXIV:
-        raise RuntimeError(f"deepxiv-sdk is not installed. {INSTALL_HINT}")
+        raise RuntimeError(f"deepxiv-sdk is not installed. {install_hint('deepxiv')}")
     from dotenv import load_dotenv
 
     load_dotenv()

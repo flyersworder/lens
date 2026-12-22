@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover — gated by `[local]` extra install
     # union only from the object itself, never from a parallel flag.
     _sqlite_vec = None  # type: ignore[assignment]
 
+from lens._install import install_hint
 from lens.store.models import EMBEDDING_DIM
 
 logger = logging.getLogger(__name__)
@@ -218,9 +219,7 @@ class LensStore:
     def __init__(self, db_path: str) -> None:
         if _sqlite_vec is None:
             raise ImportError(
-                "The LENS database needs the `local` extra. "
-                'Install it with: pip install "lens-research[local]" '
-                "(in a clone of the repo: uv sync --extra local)."
+                f"The LENS database needs the `local` extra. {install_hint('local')}"
             )
         if not db_path.endswith(".db"):
             db_path = db_path + ".db"

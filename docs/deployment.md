@@ -40,7 +40,7 @@ llm:
 - Rate limiting and cost tracking at the gateway level
 - No `litellm` dependency needed in the application
 
-**Without gateway** (direct mode): install litellm (`uv sync --extra litellm`) and set API keys via environment variables.
+**Without gateway** (direct mode): install litellm (`pip install "lens-research[litellm]"`) and set API keys via environment variables.
 
 ## Data Directory
 

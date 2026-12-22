@@ -17,6 +17,7 @@ from typing import Any, TypeVar, cast
 import openai
 from pydantic import BaseModel, ValidationError
 
+from lens._install import install_hint
 from lens.llm.structured import _NO_SCHEMA_SUPPORT, StructuredOutputError
 from lens.llm.structured import is_schema_unsupported as _is_schema_unsupported
 from lens.llm.structured import response_format as _response_format
@@ -117,7 +118,7 @@ class LLMClient:
             return
         raise RuntimeError(
             "No LLM backend available. Either:\n"
-            "  1. Install litellm: uv add lens[litellm]\n"
+            f"  1. Add litellm. {install_hint('litellm')}\n"
             "  2. Set llm.api_base in ~/.lens/config.yaml to an OpenAI-compatible endpoint"
         )
 

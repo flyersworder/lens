@@ -13,7 +13,9 @@ from uuid import uuid4
 import typer
 import yaml
 from rich import print as rprint
+from rich.markup import escape
 
+from lens._install import install_hint
 from lens.config import load_config, resolve_data_dir, save_config, set_config_value
 from lens.knowledge.events import log_event
 from lens.store.models import EMBEDDING_DIM
@@ -186,6 +188,17 @@ def _require_llm_config(config: dict) -> None:
             "[red]LLM backend not configured.[/red]\n"
             "Set an API key: [bold]lens config set llm.api_key YOUR_KEY[/bold]\n"
             "Or export: [bold]export OPENROUTER_API_KEY=YOUR_KEY[/bold]\n"
+            "Or use gateway mode: [bold]lens config set llm.api_base http://your-gateway:4000/v1[/bold]"
+        )
+        raise typer.Exit(code=1)
+
+    from lens.llm.client import HAS_LITELLM
+
+    # Without this, extraction starts, fails on every paper and marks them incomplete.
+    if not api_base and not HAS_LITELLM:
+        rprint(
+            "[red]No LLM backend available: litellm is not installed.[/red]\n"
+            f"{escape(install_hint('litellm'))}\n"
             "Or use gateway mode: [bold]lens config set llm.api_base http://your-gateway:4000/v1[/bold]"
         )
         raise typer.Exit(code=1)
@@ -1136,13 +1149,10 @@ def deepxiv(
     ),
 ) -> None:
     """Search and fetch papers via DeepXiv (requires deepxiv-sdk)."""
-    from rich.markup import escape
-
-    from lens.acquire.deepxiv import HAS_DEEPXIV, INSTALL_HINT
+    from lens.acquire.deepxiv import HAS_DEEPXIV
 
     if not HAS_DEEPXIV:
-        # escape(): Rich would otherwise read "[deepxiv]" as a style tag and drop it.
-        rprint(f"[red]deepxiv-sdk not installed. {escape(INSTALL_HINT)}[/red]")
+        rprint(f"[red]deepxiv-sdk not installed. {escape(install_hint('deepxiv'))}[/red]")
         raise typer.Exit(code=1)
 
     if not query and not paper:
