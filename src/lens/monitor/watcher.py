@@ -117,11 +117,14 @@ async def run_monitor_cycle(
         papers_extracted = await extract_papers(
             store, llm_client, concurrency=3, session_id=session_id
         )
-    papers_failed = len(
-        store.query(
-            "event_log", "session_id = ? AND action = ?", (session_id, "extraction.failed")
-        )
+    failed_events = store.query(
+        "event_log", "session_id = ? AND action = ?", (session_id, "extraction.failed")
     )
+    # extract_papers also retries every earlier failure, with no attempt limit, so
+    # count those apart: papers that never extract would skew each week's rate.
+    new_ids = {p["paper_id"] for p in new_papers}
+    papers_failed = sum(e["target_id"] in new_ids for e in failed_events)
+    retries_failed = len(failed_events) - papers_failed
 
     # --- Stage 4: Build ---
     taxonomy_built = False
@@ -192,6 +195,7 @@ async def run_monitor_cycle(
         "papers_acquired": papers_acquired,
         "papers_extracted": papers_extracted,
         "papers_failed": papers_failed,
+        "retries_failed": retries_failed,
     }
     log_event(store, "monitor", "monitor.completed", detail=counts, session_id=session_id)
 

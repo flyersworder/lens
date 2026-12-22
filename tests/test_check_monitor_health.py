@@ -7,7 +7,13 @@ import pytest
 
 from lens.knowledge.events import log_event
 
-GOOD = {"papers_fetched": 50, "papers_acquired": 50, "papers_extracted": 50, "papers_failed": 0}
+GOOD = {
+    "papers_fetched": 50,
+    "papers_acquired": 50,
+    "papers_extracted": 50,
+    "papers_failed": 0,
+    "retries_failed": 0,
+}
 
 
 @pytest.mark.parametrize(
@@ -16,7 +22,13 @@ GOOD = {"papers_fetched": 50, "papers_acquired": 50, "papers_extracted": 50, "pa
         ({}, None),
         ({"papers_extracted": 45, "papers_failed": 5}, None),  # exactly 10% is allowed
         ({"papers_extracted": 44, "papers_failed": 6}, "6 of 50"),
-        ({"papers_extracted": 46, "papers_failed": 62}, "62 of 108"),  # 2026-12-21
+        # 2026-12-21: judged on that week's new papers, not on the 58 retries.
+        ({"papers_extracted": 46, "papers_failed": 20, "retries_failed": 42}, "20 of 50"),
+        # A stuck backlog must not keep the run red while new papers succeed.
+        ({"papers_extracted": 50, "retries_failed": 42}, None),
+        # One or two failures are ordinary noise, however small the run.
+        ({"papers_acquired": 3, "papers_extracted": 1, "papers_failed": 2}, None),
+        ({"papers_acquired": 3, "papers_extracted": 0, "papers_failed": 3}, "3 of 3"),
         ({"papers_extracted": 0, "papers_failed": 50}, "50 of 50"),
         # arXiv answered but everything is already stored: a same-day rerun.
         ({"papers_acquired": 0, "papers_extracted": 0}, None),

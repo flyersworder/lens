@@ -676,8 +676,11 @@ def monitor(
     if result["papers_enriched"]:
         rprint(f"  Papers enriched: {result['papers_enriched']}")
     rprint(f"  Papers extracted: {result['papers_extracted']}")
-    if result["papers_failed"]:
-        rprint(f"  [yellow]Extractions failed: {result['papers_failed']}[/yellow]")
+    if result["papers_failed"] or result["retries_failed"]:
+        rprint(
+            f"  [yellow]Extractions failed: {result['papers_failed']} new, "
+            f"{result['retries_failed']} retried[/yellow]"
+        )
     if result["taxonomy_built"]:
         rprint("  Taxonomy + matrix: rebuilt")
     if result.get("ideation_report"):

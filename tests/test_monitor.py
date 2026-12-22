@@ -240,14 +240,37 @@ async def test_monitor_cycle_records_its_counts(store, monkeypatch):
         return [_paper(1), _paper(2), _paper(3)]
 
     result = await _cycle(store, monkeypatch, fetch, failing={"2501.00002"})
-    first = {"papers_fetched": 3, "papers_acquired": 3, "papers_extracted": 2, "papers_failed": 1}
+    first = {
+        "papers_fetched": 3,
+        "papers_acquired": 3,
+        "papers_extracted": 2,
+        "papers_failed": 1,
+        "retries_failed": 0,
+    }
     assert first.items() <= result.items()
     assert _completed_details(store) == [first]
 
     # A rerun sees the same papers: fetched, but none new and no failures of its own.
     await _cycle(store, monkeypatch, fetch)
-    rerun = {"papers_fetched": 3, "papers_acquired": 0, "papers_extracted": 0, "papers_failed": 0}
+    rerun = {**dict.fromkeys(first, 0), "papers_fetched": 3}
     assert _completed_details(store) == [first, rerun]
+
+
+@pytest.mark.asyncio
+async def test_monitor_cycle_counts_retries_apart_from_new_papers(store, monkeypatch):
+    async def week_1(**kwargs):
+        return [_paper(1), _paper(2)]
+
+    async def week_2(**kwargs):
+        return [_paper(3), _paper(4)]
+
+    await _cycle(store, monkeypatch, week_1, failing={"2501.00001"})
+    result = await _cycle(store, monkeypatch, week_2, failing={"2501.00001", "2501.00004"})
+
+    assert result["papers_acquired"] == 2
+    assert result["papers_extracted"] == 1
+    assert result["papers_failed"] == 1  # 2501.00004
+    assert result["retries_failed"] == 1  # 2501.00001, left over from week 1
 
 
 @pytest.mark.asyncio

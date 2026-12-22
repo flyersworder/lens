@@ -21,8 +21,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
-# Healthy runs sat at 0-2% from April to November 2026.
+# Share of the week's new papers. Healthy runs sat at 0-2% from April to November
+# 2026; the bad ones after that were at 36-54%.
 MAX_FAILURE_RATE = 0.10
+# Below this, failures are ordinary noise: in a run of 3 papers, one is 33%.
+MIN_FAILURES = 3
 
 
 def find_problems(counts: dict[str, int], max_failure_rate: float = MAX_FAILURE_RATE) -> list[str]:
@@ -34,11 +37,12 @@ def find_problems(counts: dict[str, int], max_failure_rate: float = MAX_FAILURE_
             "arXiv returned no papers, so nothing new was added and earlier failed "
             "extractions were not retried. See the monitor step's log for the error."
         )
-    failed = counts["papers_failed"]
-    attempted = failed + counts["papers_extracted"]
-    if failed > max_failure_rate * attempted:
+    # New papers only. Retries of earlier failures are printed but not judged, or a
+    # few papers that never extract would keep every run red.
+    failed, acquired = counts["papers_failed"], counts["papers_acquired"]
+    if failed >= MIN_FAILURES and failed > max_failure_rate * acquired:
         problems.append(
-            f"{failed} of {attempted} paper extractions failed ({failed / attempted:.0%}; "
+            f"{failed} of {acquired} new papers failed extraction ({failed / acquired:.0%}; "
             f"the limit is {max_failure_rate:.0%}). They are retried on the next run that "
             "finds new papers."
         )
