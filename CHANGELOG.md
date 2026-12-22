@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0 (2026-12-28)
+## 0.15.0 (2026-12-22)
 
 **Upgrading:** if your model reasons by default (such as `deepseek-v4.1-flash`),
 raise the token limit with `lens config set llm.max_tokens 16384`. Hidden
