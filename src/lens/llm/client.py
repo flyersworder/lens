@@ -96,11 +96,18 @@ class LLMClient:
         """
         return HAS_LITELLM and not self.api_base
 
-    def _routing_kwargs(self) -> dict[str, Any]:
-        """``extra_body`` carrying provider preferences, or nothing when unset."""
-        if not self.provider_routing:
-            return {}
-        return {"extra_body": {"provider": self.provider_routing}}
+    def _extra_body_kwargs(self, reasoning: bool | None = None) -> dict[str, Any]:
+        """``extra_body`` carrying OpenRouter-only fields, or nothing when unset.
+
+        ``reasoning`` is an OpenRouter extension, so it is dropped for any other
+        ``api_base``: strict OpenAI-compatible endpoints reject unknown fields.
+        """
+        body: dict[str, Any] = {}
+        if self.provider_routing:
+            body["provider"] = self.provider_routing
+        if reasoning is not None and "openrouter.ai" in (self.api_base or ""):
+            body["reasoning"] = {"enabled": reasoning}
+        return {"extra_body": body} if body else {}
 
     def _require_backend(self) -> None:
         """Raise if neither litellm nor api_base is available."""
@@ -124,9 +131,15 @@ class LLMClient:
     async def complete(
         self,
         messages: list[dict[str, str]],
+        reasoning: bool | None = None,
         **kwargs: Any,
     ) -> str:
         """Send a completion request and return the response text.
+
+        ``reasoning=False`` turns hidden reasoning off on OpenRouter models that
+        enable it by default. Those tokens count against ``max_tokens``, so a
+        long think can leave no budget for the answer. ``None`` keeps the
+        model's default.
 
         Automatically retries with exponential backoff on rate limit (429) errors.
         """
@@ -141,7 +154,7 @@ class LLMClient:
 
         for attempt in range(MAX_RETRIES + 1):
             try:
-                return await self._call_llm(messages, **kwargs)
+                return await self._call_llm(messages, reasoning=reasoning, **kwargs)
             except Exception as e:
                 if self._is_rate_limit(e) and attempt < MAX_RETRIES:
                     last_error = e
@@ -163,6 +176,7 @@ class LLMClient:
     async def _call_llm(
         self,
         messages: list[dict[str, str]],
+        reasoning: bool | None = None,
         **kwargs: Any,
     ) -> str:
         """Execute a single LLM call (no retry logic)."""
@@ -192,7 +206,7 @@ class LLMClient:
                 messages=typed_messages,
                 temperature=self.temperature,
                 max_tokens=self.max_tokens,
-                **self._routing_kwargs(),
+                **self._extra_body_kwargs(reasoning),
                 **kwargs,
             )
             content = response.choices[0].message.content
@@ -305,9 +319,14 @@ class LLMClient:
     async def stream(
         self,
         messages: list[dict[str, str]],
+        reasoning: bool | None = None,
         **kwargs: Any,
     ) -> AsyncGenerator[str, None]:
         """Yield completion content deltas as the model produces them.
+
+        ``reasoning`` works as in :meth:`complete`. A model that exhausts
+        ``max_tokens`` while reasoning ends the stream normally without yielding
+        anything, so callers must treat an empty stream as a failure.
 
         429s during the *open-stream* phase get the same exponential
         backoff as :meth:`complete`. Once the stream has started yielding
@@ -322,7 +341,7 @@ class LLMClient:
         for attempt in range(MAX_RETRIES + 1):
             yielded = False
             try:
-                async for delta in self._stream_llm(messages, **kwargs):
+                async for delta in self._stream_llm(messages, reasoning=reasoning, **kwargs):
                     yielded = True
                     yield delta
                 return
@@ -346,6 +365,7 @@ class LLMClient:
     async def _stream_llm(
         self,
         messages: list[dict[str, str]],
+        reasoning: bool | None = None,
         **kwargs: Any,
     ) -> AsyncGenerator[str, None]:
         """One streaming attempt, no retries. Yields content deltas only;
@@ -382,7 +402,7 @@ class LLMClient:
                 temperature=self.temperature,
                 max_tokens=self.max_tokens,
                 stream=True,
-                **self._routing_kwargs(),
+                **self._extra_body_kwargs(reasoning),
             )
             async for chunk in stream:
                 delta = chunk.choices[0].delta.content
