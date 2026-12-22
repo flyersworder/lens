@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.15.0 (2026-12-28)
+
+**Upgrading:** if your model reasons by default (such as `deepseek-v4.1-flash`),
+raise the token limit with `lens config set llm.max_tokens 16384`. Hidden
+reasoning counts against the limit, and at the default of 4096 the model can run
+out before it answers. Extraction then marks the paper `incomplete`.
+
+### Added
+
+- **`llm.max_tokens`** — completion limit per LLM call (default 4096, as before).
+- **`llm.provider_routing`** — OpenRouter provider preferences such as price caps,
+  sort order and allowed quantizations, sent verbatim as the request's `provider`
+  object. `lens config set` now parses JSON values, so a whole policy fits on one
+  line.
+- **`reasoning=False`** on `LLMClient.complete()` and `stream()` turns hidden
+  reasoning off on OpenRouter. Other endpoints never receive the field.
+- **`lens monitor` reports failed extractions**, split into new papers and
+  retries, and records each cycle's counts as a `monitor.completed` event.
+- **`fetch_arxiv_dates()`** (`lens.acquire.arxiv`) — publication dates for a list
+  of arXiv IDs, in one request.
+
+### Changed
+
+- **Dependencies upgraded**, including `openai` 2.x → 3.x, and pre-commit hooks
+  refreshed (ruff `v0.16.3` → `v0.17.8`, ty `v0.0.73` → `v1.5.0`,
+  validate-pyproject `0.26` → `v0.27`). openai 3 uses `httpx2` internally; LENS
+  passes it no custom HTTP client, so nothing changes for callers.
+- **Prior-art searches cover a rolling 8 years** instead of everything since 2018,
+  a window that would have grown every January.
+- **The hosted app and weekly cron moved to `deepseek-v4.1-flash-1017`** with a
+  16384-token limit. The package's own default models are unchanged.
+- **The weekly cron fails visibly.** Its last step fails the run when arXiv
+  returned nothing or more than 10% (and at least 3) of the new papers failed
+  extraction, after everything that worked has been published. Its long steps are
+  time-limited, a failed publish is retried, and unpublished work is kept.
+- **A second, Thursday cron run** checks idea-card novelty only, which drains the
+  backlog that kept new cards off `/ideas`.
+
+### Fixed
+
+- **`explain` could return no text.** A reasoning model could spend its whole
+  token limit before writing, which ended the stream normally with nothing in it.
+  The explanation call now turns reasoning off, and an empty answer falls back to
+  the stored concept description.
+- **`analyze` returned no match for "improve X without hurting Y".** The prompt
+  asked which parameter the user accepts worsening, and the literal answer is
+  none. It now asks which parameter is in tension with the improvement.
+- **DeepXiv papers without a usable date were stored as 1970-01-01.** The date is
+  now looked up on arXiv, or left blank if that fails too. Acquiring the paper
+  again fills in a blank date and recalculates its quality score. Existing
+  1970-01-01 rows are not changed.
+- **Papers without a date matched every `before` search** and sorted first in
+  `explain` and the architecture timeline. They are now skipped and listed last.
+- **The quality score of papers with an unreadable date shrank every year.** It
+  now uses a fixed age penalty.
+- **A failed arXiv fetch in `lens monitor` now logs the actual error.**
+
 ## 0.14.0 (2026-08-20)
 
 ### Added
