@@ -24,7 +24,7 @@ from lens.llm.structured import validate as _validate
 from lens.llm.structured import with_schema_prompt as _with_schema_prompt
 
 try:
-    import litellm  # ty: ignore[unresolved-import, unused-ignore-comment]
+    import litellm  # ty: ignore[import-not-found, unused-ignore-comment]
 
     litellm.suppress_debug_info = True  # type: ignore[assignment]
     logging.getLogger("LiteLLM").setLevel(logging.WARNING)

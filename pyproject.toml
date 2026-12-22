@@ -108,6 +108,8 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
     "pytest-timeout>=2.4.0",
+    # openai >=3 builds its errors from httpx2 responses; tests fake those errors.
+    "httpx2>=2.18",
 ]
 
 [tool.uv]
@@ -134,6 +136,10 @@ exclude-dependencies = ["sphinx-press-theme"]
 target-version = "py312"
 src = ["src"]
 line-length = 99
+
+[tool.ruff.format]
+# ruff >=0.17 also formats code blocks inside Markdown; leave the docs as written.
+exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
