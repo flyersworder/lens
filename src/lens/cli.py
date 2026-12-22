@@ -7,6 +7,7 @@ import shutil
 import struct
 from datetime import UTC
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import typer
@@ -1082,6 +1083,39 @@ async def _enrich_openalex_async(papers, mailto: str = ""):
     return await enrich_with_openalex(papers, mailto=mailto)
 
 
+def _fill_blank_dates(store: LensStore, papers: list[dict[str, Any]], session_id: str) -> int:
+    """Date stored papers whose date was unknown when they were first acquired.
+
+    ``add_papers`` skips existing rows, so without this a failed date lookup
+    would leave a paper undated for good. Known dates are never changed.
+    """
+    from lens.acquire.quality import quality_score
+
+    filled = 0
+    for p in papers:
+        if not p["date"]:
+            continue
+        for row in store.query("papers", "paper_id = ? AND date = ''", (p["paper_id"],)):
+            score = quality_score(row["citations"] or 0, row["venue"], p["date"])
+            store.update(
+                "papers",
+                "date = ?, quality_score = ?",
+                "paper_id = ?",
+                (p["date"], score, p["paper_id"]),
+            )
+            log_event(
+                store,
+                "ingest",
+                "paper.date_filled",
+                target_type="paper",
+                target_id=p["paper_id"],
+                detail={"date": p["date"]},
+                session_id=session_id,
+            )
+            filled += 1
+    return filled
+
+
 @acquire_app.command()
 def deepxiv(
     query: str | None = typer.Argument(None, help="Search query for DeepXiv."),
@@ -1129,6 +1163,8 @@ def deepxiv(
                     session_id=session_id,
                 )
                 rprint(f"[green]Acquired paper {paper} via DeepXiv[/green]")
+            elif _fill_blank_dates(store, [paper_data], session_id):
+                rprint(f"[green]Filled in the missing date for '{paper}'[/green]")
             else:
                 rprint(f"[yellow]Paper '{paper}' already exists. Skipping.[/yellow]")
         else:
@@ -1173,9 +1209,12 @@ def deepxiv(
                         session_id=session_id,
                     )
             skipped = len(papers) - new_count
+            filled = _fill_blank_dates(store, papers, session_id)
             msg = f"[green]Acquired {new_count} papers via DeepXiv[/green]"
             if skipped:
                 msg += f" [yellow]({skipped} duplicates skipped)[/yellow]"
+            if filled:
+                msg += f" [green]({filled} missing dates filled in)[/green]"
             rprint(msg)
     except Exception as e:
         rprint(f"[red]DeepXiv API error: {e}[/red]")

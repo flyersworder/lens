@@ -359,3 +359,47 @@ def test_deepxiv_fetch_paper_live():
 
     assert paper["paper_id"] == "2507.01701"
     assert isinstance(paper["keywords"], list)
+
+
+@pytest.mark.parametrize("args", [["attention"], ["--paper", "1908.06954"]])
+def test_cli_deepxiv_reacquire_fills_blank_date(tmp_path, monkeypatch, args):
+    """If arXiv was down the first time, running the command again repairs the row."""
+    from lens.acquire.quality import quality_score
+
+    result = {"arxiv_id": "1908.06954", "title": "AoA", "abstract": "A"}
+    mock_reader = MagicMock()
+    mock_reader.search.return_value = {"result": [result]}
+    mock_reader.brief.return_value = result
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("storage:\n  data_dir: " + str(tmp_path) + "\n")
+    monkeypatch.setenv("LENS_CONFIG_PATH", str(config_path))
+    lookup = AsyncMock(
+        side_effect=[
+            RuntimeError("arXiv down"),
+            {"1908.06954": "2019-08-19"},
+            {"1908.06954": "2001-01-01"},
+        ]
+    )
+
+    def acquire():
+        out = runner.invoke(app, ["acquire", "deepxiv", *args])
+        assert out.exit_code == 0, out.output
+        return store.query("papers")[0]
+
+    store = LensStore(str(tmp_path / "lens.db"))
+    with (
+        patch("lens.acquire.deepxiv.Reader", return_value=mock_reader),
+        patch("lens.acquire.deepxiv.HAS_DEEPXIV", True),
+        patch("lens.acquire.deepxiv.fetch_arxiv_dates", lookup),
+    ):
+        assert acquire()["date"] == ""
+        # Enrichment since then must survive, and count toward the new score.
+        store.update("papers", "citations = ?", "paper_id = ?", (977, "1908.06954"))
+        row = acquire()
+        assert row["date"] == "2019-08-19"
+        assert row["citations"] == 977
+        assert row["quality_score"] == pytest.approx(quality_score(977, None, "2019-08-19"))
+        # A known date is never overwritten.
+        assert acquire()["date"] == "2019-08-19"
+    events = store.query("event_log", "action = ?", ("paper.date_filled",))
+    assert [e["target_id"] for e in events] == ["1908.06954"]
