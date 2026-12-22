@@ -125,6 +125,13 @@ DEFAULT_LLM_ROUTING: dict[str, Any] = {
 }
 
 
+# The model reasons by default and those tokens count against the limit. At 4096,
+# 9 of 60 runs of ambiguous tradeoff queries ran out before answering, which
+# /api/analyze reports as "no match"; the longest needed 7,553 (2026-12-22).
+# Mirrored in .github/workflows/monitor.yml.
+LLM_MAX_TOKENS = 16384
+
+
 def _build_llm() -> LLMClient:
     """Construct the LLM client from env, defaulting to deepseek-v4.1-flash-1017."""
     api_key = os.environ.get("OPENROUTER_API_KEY")
@@ -139,6 +146,7 @@ def _build_llm() -> LLMClient:
         model=os.environ.get("LENS_LLM_MODEL", "deepseek/deepseek-v4.1-flash-1017"),
         api_base="https://openrouter.ai/api/v1",
         api_key=api_key,
+        max_tokens=LLM_MAX_TOKENS,
         provider_routing=routing,
     )
 

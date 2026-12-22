@@ -688,9 +688,9 @@ def test_build_llm_routing_env_override(monkeypatch):
     assert _build_llm().provider_routing is None
 
 
-def test_monitor_cron_mirrors_api_model_and_routing(monkeypatch):
-    """The cron and the web API are configured in separate files; the price cap is
-    sized for one model, so the two must move together."""
+def test_monitor_cron_mirrors_api_llm_settings(monkeypatch):
+    """The cron and the web API are configured in separate files; the price cap and
+    token limit are sized for one model, so the two must move together."""
     pytest.importorskip("fastapi")
     import json
     import re
@@ -708,3 +708,22 @@ def test_monitor_cron_mirrors_api_model_and_routing(monkeypatch):
     routing = re.search(r"config set llm\.provider_routing '(.+)'", text)
     assert routing is not None
     assert json.loads(routing.group(1)) == DEFAULT_LLM_ROUTING
+    limit = re.search(r"config set llm\.max_tokens (\d+)", text)
+    assert limit is not None
+    assert int(limit.group(1)) == _build_llm().max_tokens
+
+
+def test_monitor_job_timeout_covers_its_step_caps():
+    """A job timeout during publish leaves lens-prod empty, so every long step is
+    capped and the job must outlast all of the caps together."""
+    from pathlib import Path
+
+    import yaml
+
+    workflow = Path(__file__).parents[1] / ".github/workflows/monitor.yml"
+    job = yaml.safe_load(workflow.read_text())["jobs"]["monitor"]
+    caps = {s["id"]: s.get("timeout-minutes") for s in job["steps"] if "id" in s}
+
+    long_steps = [caps["monitor"], caps["scoop"], caps["publish"]]
+    assert all(long_steps), caps
+    assert job["timeout-minutes"] >= sum(long_steps) + 10  # setup and uploads
