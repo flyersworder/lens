@@ -607,6 +607,26 @@ def test_track_accepts_view_explain_concept(client):
     assert r.status_code == 200
 
 
+def test_track_accepts_every_event_the_site_sends(client):
+    """The site ignores tracking errors, so an event missing from ``TrackEvent``
+    is dropped silently: /ideas went uncounted from launch until 2026-12-22."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    sources = [f for d in ("app", "lib") for f in (root / d).rglob("*.ts*")]
+    sent = {
+        event
+        for f in sources
+        for event in re.findall(r"\b(?:track|useTrackOnce)\(\s*\"(\w+)\"", f.read_text())
+    }
+    assert {"view_home", "view_ideas", "expand_idea"} <= sent  # the scan still works
+
+    c, _, _ = client
+    rejected = {e for e in sent if c.post("/api/track", json={"event": e}).status_code != 200}
+    assert rejected == set()
+
+
 def test_track_rejects_oversized_query(client):
     c, _, _ = client
     r = c.post("/api/track", json={"event": "search", "query": "x" * 500})

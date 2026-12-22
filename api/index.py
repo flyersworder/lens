@@ -240,6 +240,8 @@ TrackEvent = Literal[
     "search",
     "analyze",
     "explain",  # /explain/[concept] resolution succeeded
+    "view_ideas",
+    "expand_idea",  # opened a section of an idea card
 ]
 
 
