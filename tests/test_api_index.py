@@ -727,3 +727,17 @@ def test_monitor_job_timeout_covers_its_step_caps():
     long_steps = [caps["monitor"], caps["scoop"], caps["publish"]]
     assert all(long_steps), caps
     assert job["timeout-minutes"] >= sum(long_steps) + 10  # setup and uploads
+
+
+def test_monitor_health_check_runs_last_and_cannot_block_publish():
+    """It fails the run on purpose, so everything that saves the week's work must
+    come first, and only a cycle that finished has counts to check."""
+    from pathlib import Path
+
+    import yaml
+
+    workflow = Path(__file__).parents[1] / ".github/workflows/monitor.yml"
+    steps = yaml.safe_load(workflow.read_text())["jobs"]["monitor"]["steps"]
+    assert "scripts.check_monitor_health" in steps[-1]["run"]
+    assert "!cancelled()" in steps[-1]["if"]
+    assert "steps.monitor.outcome == 'success'" in steps[-1]["if"]

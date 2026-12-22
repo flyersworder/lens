@@ -290,7 +290,7 @@ class EventLog(BaseModel):
 
     id: int | None = None
     timestamp: str
-    kind: str  # ingest | extract | build | lint | fix
+    kind: str  # ingest | extract | build | lint | fix | monitor
     action: str  # e.g. paper.added, orphan.found
     target_type: str | None = None  # paper | vocabulary | extraction | matrix
     target_id: str | None = None

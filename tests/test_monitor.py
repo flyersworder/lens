@@ -198,3 +198,87 @@ async def test_monitor_cycle_skip_enrich(tmp_path, monkeypatch):
         run_ideation_flag=False,
     )
     assert result["papers_enriched"] == 0
+
+
+def _paper(n: int) -> dict:
+    from lens.store.models import EMBEDDING_DIM
+
+    return {
+        "paper_id": f"2501.0000{n}",
+        "title": f"Paper {n}",
+        "abstract": "Abstract.",
+        "authors": ["Author"],
+        "date": "2025-01-01",
+        "arxiv_id": f"2501.0000{n}",
+        "extraction_status": "pending",
+        "embedding": [0.0] * EMBEDDING_DIM,
+    }
+
+
+async def _cycle(store, monkeypatch, fetch, failing=()):
+    """Run a cycle where extraction fails for the paper ids in ``failing``."""
+    from lens.monitor.watcher import run_monitor_cycle
+
+    async def fake_extract_paper(paper_id, **kwargs):
+        return None if paper_id in failing else ([], [], [])
+
+    monkeypatch.setattr("lens.monitor.watcher.fetch_arxiv_papers", fetch)
+    monkeypatch.setattr("lens.extract.extractor.extract_paper", fake_extract_paper)
+    return await run_monitor_cycle(
+        store, AsyncMock(), run_enrich=False, run_build=False, run_ideation_flag=False
+    )
+
+
+def _completed_details(store) -> list[dict]:
+    events = store.query("event_log", "action = ?", ("monitor.completed",))
+    return [e["detail"] for e in events]
+
+
+@pytest.mark.asyncio
+async def test_monitor_cycle_records_its_counts(store, monkeypatch):
+    async def fetch(**kwargs):
+        return [_paper(1), _paper(2), _paper(3)]
+
+    result = await _cycle(store, monkeypatch, fetch, failing={"2501.00002"})
+    first = {
+        "papers_fetched": 3,
+        "papers_acquired": 3,
+        "papers_extracted": 2,
+        "papers_failed": 1,
+        "retries_failed": 0,
+    }
+    assert first.items() <= result.items()
+    assert _completed_details(store) == [first]
+
+    # A rerun sees the same papers: fetched, but none new and no failures of its own.
+    await _cycle(store, monkeypatch, fetch)
+    rerun = {**dict.fromkeys(first, 0), "papers_fetched": 3}
+    assert _completed_details(store) == [first, rerun]
+
+
+@pytest.mark.asyncio
+async def test_monitor_cycle_counts_retries_apart_from_new_papers(store, monkeypatch):
+    async def week_1(**kwargs):
+        return [_paper(1), _paper(2)]
+
+    async def week_2(**kwargs):
+        return [_paper(3), _paper(4)]
+
+    await _cycle(store, monkeypatch, week_1, failing={"2501.00001"})
+    result = await _cycle(store, monkeypatch, week_2, failing={"2501.00001", "2501.00004"})
+
+    assert result["papers_acquired"] == 2
+    assert result["papers_extracted"] == 1
+    assert result["papers_failed"] == 1  # 2501.00004
+    assert result["retries_failed"] == 1  # 2501.00001, left over from week 1
+
+
+@pytest.mark.asyncio
+async def test_monitor_cycle_records_a_failed_fetch(store, monkeypatch, caplog):
+    async def fetch(**kwargs):
+        raise RuntimeError("arXiv said 503")
+
+    result = await _cycle(store, monkeypatch, fetch)
+    assert result["papers_fetched"] == 0
+    assert _completed_details(store)[0]["papers_fetched"] == 0
+    assert "arXiv said 503" in caplog.text  # the alert is only useful with a cause
