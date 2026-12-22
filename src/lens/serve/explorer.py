@@ -133,7 +133,8 @@ def get_architecture_timeline(store: ReadableStore, slot_name: str) -> list[dict
     papers = store.query("papers")
     paper_date_map = {p["paper_id"]: p["date"] for p in papers}
     for v in variants:
-        dates = [paper_date_map[pid] for pid in v.get("paper_ids", []) if pid in paper_date_map]
+        # Skip blank (unknown) dates: they would sort before every real one.
+        dates = [d for pid in v.get("paper_ids", []) if (d := paper_date_map.get(pid))]
         v["earliest_date"] = min(dates) if dates else None
     variants.sort(key=lambda x: x.get("earliest_date") or "9999-99-99")
     return variants

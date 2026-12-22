@@ -66,3 +66,21 @@ async def test_fetch_arxiv_papers():
         papers = await fetch_arxiv_papers(query="attention", categories=["cs.CL"], max_results=10)
         assert len(papers) == 1
         assert papers[0]["arxiv_id"] == "1706.03762"
+
+
+@pytest.mark.asyncio
+async def test_fetch_arxiv_dates_looks_up_ids_in_one_request():
+    from lens.acquire.arxiv import fetch_arxiv_dates
+
+    response = AsyncMock()
+    response.text = (FIXTURE_DIR / "arxiv_response.xml").read_text()
+    with (
+        patch("lens.acquire.arxiv.fetch_with_retry", AsyncMock(return_value=response)) as fetch,
+        patch("lens.acquire.arxiv.asyncio.sleep", AsyncMock()),
+    ):
+        dates = await fetch_arxiv_dates(["1706.03762", "9999.99999"])
+    assert dates == {"1706.03762": "2017-06-12"}
+    fetch.assert_awaited_once()
+    url = fetch.await_args_list[0].args[1]
+    assert "id_list=1706.03762,9999.99999" in url
+    assert "max_results=2" in url

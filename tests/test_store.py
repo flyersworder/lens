@@ -477,6 +477,19 @@ def test_add_rows_without_ignore_conflicts_raises_on_duplicate(store, sample_pap
 # ---- Extra: datetime serialization ----
 
 
+def test_search_papers_before_excludes_undated_papers(store):
+    """A blank date sorts below every real one, so ``before`` must skip it."""
+    base = {"abstract": "Content.", "authors": ["Alice"]}
+    store.add_papers(
+        [
+            {**base, "paper_id": "p1", "arxiv_id": "p1", "title": "Undated", "date": ""},
+            {**base, "paper_id": "p2", "arxiv_id": "p2", "title": "Dated", "date": "2022-06-01"},
+        ]
+    )
+    results = store.search_papers(filters={"before": "2023-01-01"}, limit=5)
+    assert [r["paper_id"] for r in results] == ["p2"]
+
+
 def test_datetime_serialization(store):
     row = {
         "id": 1,

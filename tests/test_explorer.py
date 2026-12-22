@@ -302,6 +302,18 @@ def test_get_architecture_timeline(arch_store):
     assert "earliest_date" in timeline[0]
 
 
+def test_architecture_timeline_puts_undated_papers_last(arch_store):
+    from lens.serve.explorer import get_architecture_timeline
+
+    arch_store.update("papers", "date = ?", "paper_id = ?", ("", "p1"))
+    timeline = get_architecture_timeline(arch_store, slot_name="Attention Mechanism")
+    assert [v["variant_name"] for v in timeline] == [
+        "Grouped-Query Attention",
+        "Multi-Head Attention",
+    ]
+    assert timeline[1]["earliest_date"] is None
+
+
 def test_search_papers_with_query(store, sample_paper_data):
     """search_papers returns formatted results with scores."""
     from lens.serve.explorer import search_papers

@@ -30,6 +30,28 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 # ---------------------------------------------------------------------------
 
 
+def test_turso_store_before_filter_excludes_undated_papers(tmp_path):
+    """TursoStore over a local file: runs in CI, needs no remote database."""
+    from lens.store.turso_store import TursoStore
+
+    path = tmp_path / "test.db"
+    local = LensStore(str(path))
+    local.init_tables()
+    base = {"title": "T", "abstract": "A", "authors": ["X"]}
+    local.add_papers(
+        [
+            {**base, "paper_id": "p1", "arxiv_id": "p1", "date": ""},
+            {**base, "paper_id": "p2", "arxiv_id": "p2", "date": "2022-06-01"},
+        ]
+    )
+    store = TursoStore(url=f"file:{path}", auth_token="")
+    try:
+        results = store.search_papers(filters={"before": "2023-01-01"}, limit=5)
+    finally:
+        store.close()
+    assert [r["paper_id"] for r in results] == ["p2"]
+
+
 def test_lens_store_satisfies_readable_protocol(tmp_path):
     """`LensStore` is structurally compatible with `ReadableStore`."""
     store = LensStore(str(tmp_path / "test.db"))

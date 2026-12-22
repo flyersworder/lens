@@ -102,6 +102,18 @@ def build_query_url(
     )
 
 
+async def fetch_arxiv_dates(arxiv_ids: list[str]) -> dict[str, str]:
+    """Look up submission dates (YYYY-MM-DD) for arXiv IDs in one request.
+
+    IDs arXiv does not return, or returns without a date, are omitted.
+    """
+    url = f"{ARXIV_API_URL}?id_list={','.join(arxiv_ids)}&max_results={len(arxiv_ids)}"
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await fetch_with_retry(client, url)
+    await asyncio.sleep(RATE_LIMIT_SECONDS)
+    return {p["arxiv_id"]: p["date"] for p in parse_arxiv_response(resp.text) if p["date"]}
+
+
 async def fetch_arxiv_papers(
     query: str,
     categories: list[str],

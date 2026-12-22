@@ -167,7 +167,8 @@ def _walk_architecture(resolved_id: str, store: ReadableStore) -> dict[str, Any]
     paper_map = {p["paper_id"]: p for p in papers}
     for v in variants:
         pids = v.get("paper_ids", [])
-        dates = [paper_map[pid]["date"] for pid in pids if pid in paper_map]
+        # Skip blank (unknown) dates: they would sort before every real one.
+        dates = [d for pid in pids if pid in paper_map and (d := paper_map[pid]["date"])]
         v["earliest_date"] = min(dates) if dates else None
     variants.sort(key=lambda x: x.get("earliest_date") or "9999-99-99")
 
@@ -354,7 +355,7 @@ def _build_architecture_prompt(
     if variants:
         variants_text = f"\n\nKnown variants of {name}:\n"
         for v in variants:
-            date = v.get("earliest_date", "?")
+            date = v.get("earliest_date") or "?"
             props = v.get("key_properties", "")
             replaces = v.get("replaces") or ""
             line = f"- {v['variant_name']} ({date})"

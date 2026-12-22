@@ -498,7 +498,8 @@ class LensStore:
                 filter_clauses.append("t.date >= ?")
                 filter_params.append(filters["after"])
             if "before" in filters:
-                filter_clauses.append("t.date <= ?")
+                # Unknown dates are "", which sorts below every real date.
+                filter_clauses.append("t.date <= ? AND t.date != ''")
                 filter_params.append(filters["before"])
 
         filter_where = " AND ".join(filter_clauses) if filter_clauses else ""

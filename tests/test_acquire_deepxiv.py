@@ -1,6 +1,6 @@
 """Tests for DeepXiv acquire module and schema extensions."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
@@ -176,6 +176,73 @@ def test_fetch_deepxiv_paper_handles_missing_optional_fields():
 
     assert paper["keywords"] == []
     assert paper["github_url"] is None
+
+
+def _search_with_dates(publish_dates, arxiv_dates):
+    """Run search_deepxiv over {arxiv_id: publish_at}, stubbing arXiv's answer."""
+    mock_reader = MagicMock()
+    mock_reader.search.return_value = {
+        "result": [
+            {"arxiv_id": pid, "title": pid, "publish_at": published}
+            for pid, published in publish_dates.items()
+        ]
+    }
+    lookup = AsyncMock(**arxiv_dates)
+    with (
+        patch("lens.acquire.deepxiv.Reader", return_value=mock_reader),
+        patch("lens.acquire.deepxiv.HAS_DEEPXIV", True),
+        patch("lens.acquire.deepxiv.fetch_arxiv_dates", lookup),
+    ):
+        from lens.acquire.deepxiv import search_deepxiv
+
+        papers = search_deepxiv(query="attention")
+    return {p["paper_id"]: p for p in papers}, lookup
+
+
+def test_search_deepxiv_backfills_missing_dates_from_arxiv():
+    """Missing or unreadable dates are looked up on arXiv in one request."""
+    papers, lookup = _search_with_dates(
+        {"1908.06954": None, "1502.03044": "Feb 2015", "2507.01701": "2025-07-02T00:00:00"},
+        {"return_value": {"1908.06954": "2019-08-19", "1502.03044": "2015-02-10"}},
+    )
+    assert papers["1908.06954"]["date"] == "2019-08-19"
+    assert papers["1502.03044"]["date"] == "2015-02-10"
+    assert papers["2507.01701"]["date"] == "2025-07-02"
+    lookup.assert_awaited_once_with(["1908.06954", "1502.03044"])
+
+
+def test_search_deepxiv_skips_arxiv_when_all_dates_present():
+    _, lookup = _search_with_dates({"2507.01701": "2025-07-02"}, {"return_value": {}})
+    lookup.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "arxiv_dates", [{"return_value": {}}, {"side_effect": RuntimeError("arXiv down")}]
+)
+def test_search_deepxiv_leaves_unknown_date_blank(arxiv_dates):
+    """An unknown date stays blank: a made-up one sorts and filters as real."""
+    papers, _ = _search_with_dates({"1908.06954": None}, arxiv_dates)
+    assert papers["1908.06954"]["date"] == ""
+
+
+def test_fetch_deepxiv_paper_backfills_missing_date_from_arxiv():
+    from lens.acquire.quality import quality_score
+
+    mock_reader = MagicMock()
+    mock_reader.brief.return_value = {"title": "AoA", "citations": 977}
+    with (
+        patch("lens.acquire.deepxiv.Reader", return_value=mock_reader),
+        patch("lens.acquire.deepxiv.HAS_DEEPXIV", True),
+        patch(
+            "lens.acquire.deepxiv.fetch_arxiv_dates",
+            AsyncMock(return_value={"1908.06954": "2019-08-19"}),
+        ),
+    ):
+        from lens.acquire.deepxiv import fetch_deepxiv_paper
+
+        paper = fetch_deepxiv_paper("1908.06954")
+    assert paper["date"] == "2019-08-19"
+    assert paper["quality_score"] == quality_score(977, None, "2019-08-19")
 
 
 # ---------------------------------------------------------------------------
