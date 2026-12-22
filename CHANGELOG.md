@@ -56,6 +56,8 @@ out before it answers. Extraction then marks the paper `incomplete`.
 - **The quality score of papers with an unreadable date shrank every year.** It
   now uses a fixed age penalty.
 - **A failed arXiv fetch in `lens monitor` now logs the actual error.**
+- **Visits to `/ideas` on the hosted site were never counted.** The API rejected
+  the page's two usage events.
 
 ## 0.14.0 (2026-08-20)
 
