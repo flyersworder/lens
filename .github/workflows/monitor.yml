@@ -82,9 +82,12 @@ jobs:
         run: |
           uv run lens config set llm.api_base https://openrouter.ai/api/v1
           uv run lens config set llm.api_key "$OPENROUTER_API_KEY"
-          uv run lens config set llm.default_model deepseek/deepseek-v4.1-flash
-          uv run lens config set llm.extract_model deepseek/deepseek-v4.1-flash
-          uv run lens config set llm.label_model deepseek/deepseek-v4.1-flash
+          uv run lens config set llm.default_model deepseek/deepseek-v4.1-flash-1017
+          uv run lens config set llm.extract_model deepseek/deepseek-v4.1-flash-1017
+          uv run lens config set llm.label_model deepseek/deepseek-v4.1-flash-1017
+          # The model reasons by default and those tokens count against the limit. At
+          # 4096 a third of December's papers ran out before writing any JSON.
+          uv run lens config set llm.max_tokens 16384
           # Cheapest fp8+ endpoint under a $/M cap; mirrors DEFAULT_LLM_ROUTING in api/index.py.
           uv run lens config set llm.provider_routing '{"sort":"price","max_price":{"prompt":0.2,"completion":0.6},"quantizations":["fp8","mxfp8","fp16","bf16","fp32","unknown"],"allow_fallbacks":true,"require_parameters":true}'
           uv run lens config set embeddings.provider cloud

@@ -686,3 +686,25 @@ def test_build_llm_routing_env_override(monkeypatch):
     # "{}" disables routing preferences entirely (OpenRouter default balancing).
     monkeypatch.setenv("LENS_LLM_ROUTING", "{}")
     assert _build_llm().provider_routing is None
+
+
+def test_monitor_cron_mirrors_api_model_and_routing(monkeypatch):
+    """The cron and the web API are configured in separate files; the price cap is
+    sized for one model, so the two must move together."""
+    pytest.importorskip("fastapi")
+    import json
+    import re
+    from pathlib import Path
+
+    from api.index import DEFAULT_LLM_ROUTING, _build_llm
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.delenv("LENS_LLM_MODEL", raising=False)
+    workflow = Path(__file__).parents[1] / ".github/workflows/monitor.yml"
+    text = workflow.read_text()
+
+    models = re.findall(r"config set llm\.\w+_model (\S+)", text)
+    assert models == [_build_llm().model] * 3
+    routing = re.search(r"config set llm\.provider_routing '(.+)'", text)
+    assert routing is not None
+    assert json.loads(routing.group(1)) == DEFAULT_LLM_ROUTING
