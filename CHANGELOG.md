@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.15.1 (2026-12-22)
+
+### Fixed
+
+- **The documented install couldn't run the Quick Start.** `pip install
+  lens-research` leaves out the database and the default LLM backend. The README
+  now says `pip install "lens-research[local,litellm]"` and sets an API key.
+- **`lens extract` marked every paper `incomplete` when litellm was missing.**
+  Commands that need an LLM now stop first and say what to install, unless
+  `llm.api_base` is set.
+- **Missing-extra errors gave commands that didn't help.** They suggested `uv sync
+  --extra X`, which only works in a clone and uninstalls every other extra, and
+  one named `lens[litellm]`, an unrelated PyPI package. They now give the right
+  `pip` command.
+
+### Changed
+
+- **Publishing to Turso is safer** (`scripts/publish_to_turso.py`, not part of the
+  package). It refuses a damaged database, and replaces the schema in one
+  transaction, so a rejected statement leaves the live data in place.
+
 ## 0.15.0 (2026-12-22)
 
 **Upgrading:** if your model reasons by default (such as `deepseek-v4.1-flash`),
