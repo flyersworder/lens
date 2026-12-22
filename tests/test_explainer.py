@@ -215,6 +215,27 @@ def test_graph_walk_arch_slot(explain_store):
     assert "GQA" in names
 
 
+def test_graph_walk_arch_slot_puts_undated_papers_last(explain_store):
+    from lens.serve.explainer import _build_architecture_prompt, graph_walk
+
+    base = {"title": "T", "abstract": "A", "authors": ["X"]}
+    explain_store.add_papers(
+        [
+            {**base, "paper_id": "p1", "arxiv_id": "p1", "date": ""},
+            {**base, "paper_id": "p2", "arxiv_id": "p2", "date": "2023-05-22"},
+        ]
+    )
+    walk = graph_walk(
+        resolved_type="arch_slot", resolved_id="attention-mechanism", store=explain_store
+    )
+    assert [(v["variant_name"], v["earliest_date"]) for v in walk["variants"]] == [
+        ("GQA", "2023-05-22"),
+        ("FlashAttention-2", None),
+    ]
+    prompt = _build_architecture_prompt(walk, "Attention Mechanism", "", "")
+    assert "FlashAttention-2 (?)" in prompt
+
+
 def test_graph_walk_agentic_category(explain_store):
     from lens.serve.explainer import graph_walk
 

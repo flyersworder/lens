@@ -66,3 +66,55 @@ async def test_fetch_arxiv_papers():
         papers = await fetch_arxiv_papers(query="attention", categories=["cs.CL"], max_results=10)
         assert len(papers) == 1
         assert papers[0]["arxiv_id"] == "1706.03762"
+
+
+@pytest.mark.asyncio
+async def test_fetch_arxiv_dates_looks_up_ids_in_one_request():
+    from lens.acquire.arxiv import fetch_arxiv_dates
+
+    response = AsyncMock()
+    response.text = (FIXTURE_DIR / "arxiv_response.xml").read_text()
+    with (
+        patch("lens.acquire.arxiv.fetch_with_retry", AsyncMock(return_value=response)) as fetch,
+        patch("lens.acquire.arxiv.asyncio.sleep", AsyncMock()),
+    ):
+        dates = await fetch_arxiv_dates(["1706.03762", "9999.99999"])
+    assert dates == {"1706.03762": "2017-06-12"}
+    fetch.assert_awaited_once()
+    url = fetch.await_args_list[0].args[1]
+    assert "id_list=1706.03762,9999.99999" in url
+    assert "max_results=2" in url
+
+
+@pytest.mark.asyncio
+async def test_fetch_arxiv_dates_skips_malformed_ids():
+    """arXiv rejects the whole batch with HTTP 400 if any ID is malformed."""
+    from lens.acquire.arxiv import fetch_arxiv_dates
+
+    response = AsyncMock()
+    response.text = (FIXTURE_DIR / "arxiv_response.xml").read_text()
+    with (
+        patch("lens.acquire.arxiv.fetch_with_retry", AsyncMock(return_value=response)) as fetch,
+        patch("lens.acquire.arxiv.asyncio.sleep", AsyncMock()),
+    ):
+        dates = await fetch_arxiv_dates(["abc", "1706.03762", "cs/0112017", "math.GT/0309136"])
+        assert await fetch_arxiv_dates(["abc", ""]) == {}
+    assert dates == {"1706.03762": "2017-06-12"}
+    fetch.assert_awaited_once()
+    url = fetch.await_args_list[0].args[1]
+    assert "id_list=1706.03762,cs/0112017,math.GT/0309136&max_results=3" in url
+
+
+@pytest.mark.asyncio
+async def test_fetch_arxiv_dates_keys_results_by_requested_id():
+    """arXiv IDs are parsed without a version; callers may pass one."""
+    from lens.acquire.arxiv import fetch_arxiv_dates
+
+    response = AsyncMock()
+    response.text = (FIXTURE_DIR / "arxiv_response.xml").read_text()
+    with (
+        patch("lens.acquire.arxiv.fetch_with_retry", AsyncMock(return_value=response)),
+        patch("lens.acquire.arxiv.asyncio.sleep", AsyncMock()),
+    ):
+        dates = await fetch_arxiv_dates(["1706.03762v2"])
+    assert dates == {"1706.03762v2": "2017-06-12"}

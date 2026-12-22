@@ -28,6 +28,11 @@ NS = {
 }
 
 
+# New-style (1706.03762) or old-style (cs/0112017, math.GT/0309136) ID, with an
+# optional version. Group 1 is the bare ID, as ``_extract_arxiv_id`` returns it.
+_ARXIV_ID = re.compile(r"(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?")
+
+
 def _extract_arxiv_id(id_url: str) -> str:
     """Extract arxiv ID from full URL like 'http://arxiv.org/abs/1706.03762v7'."""
     match = re.search(r"(\d{4}\.\d{4,5})", id_url)
@@ -100,6 +105,25 @@ def build_query_url(
         f"&start={start}&max_results={max_results}"
         f"&sortBy=submittedDate&sortOrder=descending"
     )
+
+
+async def fetch_arxiv_dates(arxiv_ids: list[str]) -> dict[str, str]:
+    """Look up submission dates (YYYY-MM-DD) for arXiv IDs in one request.
+
+    Results are keyed by the ID as given, version suffix included. IDs that
+    are malformed, unknown to arXiv, or undated are omitted. Malformed ones are
+    never sent: a single one makes arXiv reject the whole request.
+    """
+    bare_ids = {i: m.group(1) for i in arxiv_ids if (m := _ARXIV_ID.fullmatch(i))}
+    if not bare_ids:
+        return {}
+    id_list = ",".join(bare_ids.values())
+    url = f"{ARXIV_API_URL}?id_list={id_list}&max_results={len(bare_ids)}"
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await fetch_with_retry(client, url)
+    await asyncio.sleep(RATE_LIMIT_SECONDS)
+    dates = {p["arxiv_id"]: p["date"] for p in parse_arxiv_response(resp.text)}
+    return {i: dates[bare] for i, bare in bare_ids.items() if dates.get(bare)}
 
 
 async def fetch_arxiv_papers(

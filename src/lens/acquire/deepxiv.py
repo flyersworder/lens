@@ -5,11 +5,13 @@ Requires: uv sync --extra deepxiv
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
 from typing import Any
 
+from lens.acquire.arxiv import fetch_arxiv_dates
 from lens.acquire.quality import quality_score
 
 logger = logging.getLogger(__name__)
@@ -75,11 +77,29 @@ def _call_with_token_refresh(reader: Reader, method: str, *args: Any, **kwargs: 
 
 
 def _extract_date(publish_at: str | None) -> str:
-    """Extract YYYY-MM-DD from a datetime string."""
-    if not publish_at:
-        return "1970-01-01"
-    match = re.match(r"(\d{4}-\d{2}-\d{2})", publish_at)
-    return match.group(1) if match else "1970-01-01"
+    """Extract YYYY-MM-DD from a datetime string, or "" if there is none."""
+    match = re.match(r"\d{4}-\d{2}-\d{2}", publish_at or "")
+    return match.group(0) if match else ""
+
+
+def _lookup_missing_dates(dates: dict[str, str]) -> dict[str, str]:
+    """Fill blank dates in an ``{arxiv_id: date}`` map from arXiv.
+
+    Fail-soft: a date arXiv cannot supply stays blank. Never substitute a
+    made-up date, which would sort and filter as though it were real.
+    """
+    missing = [arxiv_id for arxiv_id, date in dates.items() if not date]
+    if not missing:
+        return dates
+    try:
+        found = asyncio.run(fetch_arxiv_dates(missing))
+    except Exception as e:
+        logger.warning("arXiv date lookup failed for %s: %s", missing, e)
+        found = {}
+    still_missing = [arxiv_id for arxiv_id in missing if arxiv_id not in found]
+    if still_missing:
+        logger.warning("No publication date found for %s", still_missing)
+    return {**dates, **found}
 
 
 def _extract_authors(authors: list[dict | str] | None) -> list[str]:
@@ -126,12 +146,20 @@ def search_deepxiv(
     response = _call_with_token_refresh(reader, "search", **kwargs)
     results = response.get("result", [])
 
+    dates = _lookup_missing_dates(
+        {
+            r["arxiv_id"]: _extract_date(r.get("publish_at") or r.get("published"))
+            for r in results
+            if r.get("arxiv_id")
+        }
+    )
+
     papers = []
     for r in results:
         arxiv_id = r.get("arxiv_id")
         if not arxiv_id:
             continue
-        date = _extract_date(r.get("publish_at") or r.get("published"))
+        date = dates[arxiv_id]
         citations = r.get("citation_count", 0) or 0
         venue = r.get("venue") or r.get("journal_name")
         papers.append(
@@ -159,7 +187,7 @@ def fetch_deepxiv_paper(arxiv_id: str) -> dict[str, Any]:
     reader = _get_reader()
     data = _call_with_token_refresh(reader, "brief", arxiv_id)
 
-    date = _extract_date(data.get("publish_at"))
+    date = _lookup_missing_dates({arxiv_id: _extract_date(data.get("publish_at"))})[arxiv_id]
     citations = data.get("citations", 0) or 0
     venue = data.get("venue") or data.get("journal_name")
 
