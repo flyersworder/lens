@@ -40,7 +40,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uvx uv-secure uv.lock
+      # uv-secure exits 2 for a vulnerability and 3 when the scan itself crashes,
+      # e.g. when a package lookup times out (three times on 2026-12-22). Retry
+      # only the crash; a finding, or a crash on every try, still fails the job.
+      - name: Scan uv.lock for vulnerabilities
+        run: |
+          for attempt in 1 2 3; do
+            code=0
+            uvx uv-secure uv.lock || code=$?
+            if [ "$code" -ne 3 ]; then exit "$code"; fi
+            echo "::warning::uv-secure crashed (attempt $attempt of 3)"
+            if [ "$attempt" -lt 3 ]; then sleep 20; fi
+          done
+          exit 3
       # uv-secure only reads uv.lock, so a JavaScript advisory gated nothing:
       # GHSA-2v37-7h3g-55p8 (nanoid, HIGH, reachable from the server bundle via
       # next -> postcss) sat green in CI for three days. npm audit reads

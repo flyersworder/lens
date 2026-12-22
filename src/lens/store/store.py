@@ -218,9 +218,9 @@ class LensStore:
     def __init__(self, db_path: str) -> None:
         if _sqlite_vec is None:
             raise ImportError(
-                "LensStore requires the `local` optional extra. "
-                "Install with: uv sync --extra local "
-                "(or use TursoStore via the `turso` extra for the Vercel runtime)."
+                "The LENS database needs the `local` extra. "
+                'Install it with: pip install "lens-research[local]" '
+                "(in a clone of the repo: uv sync --extra local)."
             )
         if not db_path.endswith(".db"):
             db_path = db_path + ".db"

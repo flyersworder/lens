@@ -30,10 +30,10 @@ See [docs/web-deployment.md](docs/web-deployment.md) for the public-web deployme
 ## Quick Start
 
 ```bash
-# Install from PyPI
-pip install lens-research
+# Install from PyPI ("local" adds the database and local embeddings the CLI needs)
+pip install "lens-research[local]"
 # or
-uv add lens-research
+uv add "lens-research[local]"
 
 # Initialize the database and config
 lens init
@@ -52,6 +52,8 @@ lens build all
 ```
 
 ### Optional extras
+
+Add these on top of `local`:
 
 ```bash
 # Multi-provider LLM routing (OpenRouter, Anthropic, etc.)
@@ -181,6 +183,8 @@ Two embedding providers, configurable via `~/.lens/config.yaml`:
 lens config set embeddings.provider cloud
 lens config set embeddings.model text-embedding-3-small
 ```
+
+If you only use cloud embeddings, `pip install "lens-research[local-store]"` skips PyTorch and is a much smaller install.
 
 ## Architecture
 

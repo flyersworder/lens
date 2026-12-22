@@ -29,7 +29,9 @@ try:
     import libsql_client
 except ImportError as e:  # pragma: no cover - import-time guard
     raise ImportError(
-        "TursoStore requires the 'turso' optional extra. Install with: uv sync --extra turso"
+        "TursoStore needs the `turso` extra. "
+        'Install it with: pip install "lens-research[turso]" '
+        "(in a clone of the repo: uv sync --extra turso)."
     ) from e
 
 from lens.store.store import JSON_FIELDS

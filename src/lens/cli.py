@@ -1136,10 +1136,13 @@ def deepxiv(
     ),
 ) -> None:
     """Search and fetch papers via DeepXiv (requires deepxiv-sdk)."""
-    from lens.acquire.deepxiv import HAS_DEEPXIV
+    from rich.markup import escape
+
+    from lens.acquire.deepxiv import HAS_DEEPXIV, INSTALL_HINT
 
     if not HAS_DEEPXIV:
-        rprint("[red]deepxiv-sdk not installed. Run: uv sync --extra deepxiv[/red]")
+        # escape(): Rich would otherwise read "[deepxiv]" as a style tag and drop it.
+        rprint(f"[red]deepxiv-sdk not installed. {escape(INSTALL_HINT)}[/red]")
         raise typer.Exit(code=1)
 
     if not query and not paper:

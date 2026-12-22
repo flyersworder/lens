@@ -623,3 +623,15 @@ def test_idea_cards_novelty_migration_on_old_table(tmp_path):
     cols = {row[1] for row in store.conn.execute("PRAGMA table_info(idea_cards)")}
     expected_cols = {"novelty_status", "prior_art", "novelty_note", "novelty_checked_at"}
     assert expected_cols <= cols
+
+
+def test_missing_local_extra_names_the_pip_install(tmp_path, monkeypatch):
+    """A plain ``pip install lens-research`` has no sqlite-vec, so the error has
+    to give a command that works outside a clone of the repo."""
+    import pytest
+
+    from lens.store import store as store_module
+
+    monkeypatch.setattr(store_module, "_sqlite_vec", None)
+    with pytest.raises(ImportError, match=r'pip install "lens-research\[local\]"'):
+        store_module.LensStore(str(tmp_path / "x.db"))
