@@ -11,6 +11,7 @@ import asyncio
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,17 +89,20 @@ def test_batch_with_retry_does_not_retry_on_value_error():
 
 
 class _RecordingClient:
-    """Fake libSQL client that records execute() DDL and batch() inserts."""
+    """Fake libSQL client that records batch() calls and answers quick_check."""
 
-    def __init__(self):
-        self.ddl: list[str] = []
+    def __init__(self, quick_check: str = "ok"):
+        self.quick_check = quick_check
         self.batched: list = []
 
-    def execute(self, sql: str) -> None:
-        self.ddl.append(sql)
+    def execute(self, sql: str) -> SimpleNamespace:
+        assert sql.startswith("PRAGMA quick_check"), f"DDL outside the transaction: {sql}"
+        return SimpleNamespace(rows=[(self.quick_check,)])
 
     def batch(self, statements: list) -> None:
         self.batched.extend(statements)
+
+    def close(self) -> None: ...
 
 
 def _seed_local_db_with_card(tmp_path):
@@ -146,8 +150,9 @@ def test_idea_cards_is_published(tmp_path):
     try:
         client = _RecordingClient()
 
-        publish_to_turso.create_remote_schema(local, client, publish_to_turso.EMBEDDING_DIM)
-        idea_ddl = [d for d in client.ddl if d.startswith("CREATE TABLE idea_cards")]
+        publish_to_turso.replace_remote_schema(local, client, publish_to_turso.EMBEDDING_DIM)
+        idea_ddl = [d for d in client.batched if d.startswith("CREATE TABLE idea_cards")]
+        client.batched.clear()
         assert idea_ddl, "no CREATE TABLE idea_cards emitted"
         # Novelty columns must survive into the remote schema.
         assert "novelty_status" in idea_ddl[0]
@@ -162,3 +167,30 @@ def test_idea_cards_is_published(tmp_path):
         assert "scooped" in flat_args
     finally:
         local.close()
+
+
+def test_schema_is_replaced_in_one_batch(tmp_path):
+    """One batch is one transaction, so an error in it leaves the live tables alone."""
+    local = publish_to_turso.open_local(_seed_local_db_with_card(tmp_path))
+    calls: list[list[str]] = []
+    try:
+        publish_to_turso.replace_remote_schema(
+            local, SimpleNamespace(batch=calls.append), publish_to_turso.EMBEDDING_DIM
+        )
+    finally:
+        local.close()
+
+    assert len(calls) == 1
+    drops = len(publish_to_turso.DROP_STATEMENTS)
+    assert calls[0][:drops] == publish_to_turso.DROP_STATEMENTS
+    assert all(s.lstrip().startswith("CREATE") for s in calls[0][drops:])
+    assert set(publish_to_turso.INDEX_DDL + publish_to_turso.FTS_DDL) <= set(calls[0])
+
+
+def test_publish_refuses_a_damaged_database(tmp_path, monkeypatch):
+    """The live tables must survive when the database can't be rebuilt."""
+    client = _RecordingClient(quick_check="Freelist: 2nd reference to page 67")
+    monkeypatch.setattr(publish_to_turso.libsql_client, "create_client_sync", lambda **_: client)
+    with pytest.raises(SystemExit, match="damaged.*2nd reference to page 67"):
+        publish_to_turso.publish(_seed_local_db_with_card(tmp_path), "https://x", "t")
+    assert client.batched == []
