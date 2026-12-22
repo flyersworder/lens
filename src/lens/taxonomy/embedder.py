@@ -19,7 +19,7 @@ from lens.store.models import EMBEDDING_DIM
 logger = logging.getLogger(__name__)
 
 try:
-    import litellm  # ty: ignore[unresolved-import, unused-ignore-comment]
+    import litellm  # ty: ignore[import-not-found, unused-ignore-comment]
 
     HAS_LITELLM = True
 except ImportError:

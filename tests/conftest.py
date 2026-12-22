@@ -60,13 +60,13 @@ class FakeCompletions:
         used_schema = "response_format" in kwargs
         self.calls.append(used_schema)
         if used_schema and not self.supports_schema:
-            import httpx
+            import httpx2
             import openai
 
-            req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+            req = httpx2.Request("POST", "https://example.invalid/v1/chat/completions")
             raise openai.BadRequestError(
                 "response_format json_schema is not supported by this endpoint",
-                response=httpx.Response(400, request=req),
+                response=httpx2.Response(400, request=req),
                 body=None,
             )
         if not self.payloads:
