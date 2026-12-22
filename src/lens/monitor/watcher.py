@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from lens.acquire.arxiv import fetch_arxiv_papers
 from lens.extract.extractor import extract_papers
+from lens.knowledge.events import log_event
 from lens.llm.client import LLMClient
 from lens.store.models import EMBEDDING_DIM
 from lens.store.store import LensStore
@@ -56,8 +57,9 @@ async def run_monitor_cycle(
             max_results=max_results,
         )
     except Exception:
-        logger.warning("Failed to fetch papers from arxiv")
+        logger.warning("Failed to fetch papers from arxiv", exc_info=True)
         papers = []
+    papers_fetched = len(papers)
 
     existing = store.query("papers")
     existing_ids = {p["paper_id"] for p in existing}
@@ -115,6 +117,11 @@ async def run_monitor_cycle(
         papers_extracted = await extract_papers(
             store, llm_client, concurrency=3, session_id=session_id
         )
+    papers_failed = len(
+        store.query(
+            "event_log", "session_id = ? AND action = ?", (session_id, "extraction.failed")
+        )
+    )
 
     # --- Stage 4: Build ---
     taxonomy_built = False
@@ -178,10 +185,19 @@ async def run_monitor_cycle(
         except Exception:
             logger.warning("Ideation failed", exc_info=True)
 
-    return {
+    # Every stage above is fail-soft, so record the counts that tell a healthy
+    # cycle from a hollow one; scripts/check_monitor_health.py reads them.
+    counts = {
+        "papers_fetched": papers_fetched,
         "papers_acquired": papers_acquired,
-        "papers_enriched": papers_enriched,
         "papers_extracted": papers_extracted,
+        "papers_failed": papers_failed,
+    }
+    log_event(store, "monitor", "monitor.completed", detail=counts, session_id=session_id)
+
+    return {
+        **counts,
+        "papers_enriched": papers_enriched,
         "taxonomy_built": taxonomy_built,
         "matrix_built": matrix_built,
         "ideation_report": ideation_report,
